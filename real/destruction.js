@@ -271,6 +271,7 @@ export class World {
   rouse(object) {
     if (object.awake) return;
     object.awake = true;
+    this.woke = performance.now();
     this.sleepers.delete(object.collider.handle);
     this.world.removeCollider(object.collider, false);
     const t = performance.now();
@@ -766,14 +767,14 @@ export class World {
   /** Explosion of `tnt` kg: pressure breaks, impulse throws, both fall off with distance as measured in real tests. */
   explode(at, tnt, only) {
     if (!only) {
-      // the nearest sleeper feels it at once, the others one per frame, as the wave travels
+      // sleepers wake one per frame, nearest first, as the wave travels: waking several at once stalls the game
       const near = [], reach = Math.min(11, blastReach(tnt, 8));
       for (const object of this.sleepers.values()) {
         const d = object.box.distanceToPoint(at);
         if (d < reach) near.push({ object, at, tnt, d });
       }
       near.sort((a, b) => a.d - b.d);
-      if (near.length && near[0].d < 1.5) this.rouse(near.shift().object);
+      if (near.length && near[0].d < 1.5 && performance.now() - (this.woke || 0) > 30) this.rouse(near.shift().object);
       this.later.push(...near);
     }
     const found = new Set();
@@ -797,10 +798,16 @@ export class World {
     // seen from a step back, or a charge lying on a wall would find each brick hidden behind its neighbour
     const eye = at.clone();
     if (waves.length && waves[0].near < 0.5) eye.addScaledVector(at.clone().sub(waves[0].spot).normalize(), 0.5);
+    // one look for each way out of the charge (about six degrees wide), not one for each of thousands of pieces
+    const looks = new Map();
     for (const w of waves) {
       if (w.near < 0.4) continue;
-      const dir = w.spot.clone().sub(eye), far = dir.length(), first = this.raycast(eye.clone(), dir.normalize(), true);
-      w.shade = first && first.piece !== w.piece && first.distance < far - 0.1 ? 0.3 : 1;
+      const dir = w.spot.clone().sub(eye), far = dir.length();
+      dir.normalize();
+      const way = ((Math.round(Math.atan2(dir.z, dir.x) * 10) + 40) << 6) | (Math.round(dir.y * 10) + 16);
+      let first = looks.get(way);
+      if (first === undefined) looks.set(way, (first = this.raycast(eye.clone(), dir, true)));
+      w.shade = first && first.piece !== w.piece && first.distance < far - (waves.length > 300 ? 0.35 : 0.1) ? 0.3 : 1;
     }
     for (const { piece, near, spot, shade = 1 } of waves) {
       const def = MATERIALS[piece.mat];

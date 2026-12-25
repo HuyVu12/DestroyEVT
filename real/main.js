@@ -1340,6 +1340,7 @@ addEventListener('keydown', (e) => {
 canvas.addEventListener('wheel', (e) => { wheel.close(); pick(ui.next('weapons', Math.sign(e.deltaY))); }, { passive: true });
 
 // ---------- loop ----------
+const perf = { last: 0, since: 0, frames: 0, worst: 0, busy: 0, draw: 0 }; // for the readout
 let shadowState = -1, shownScore = -1, clockTime = 0, walked = 0, drawn = 1, lookFor = 0;
 player.onStep = (running) => play('step', { vol: running ? 0.32 : 0.18, rate: running ? 1.1 : 1, wet: 0.25 });
 player.onLand = (speed) => { play('step', { vol: Math.min(0.6, speed * 0.09), rate: 0.75, wet: 0.3 }); trauma = Math.max(trauma, Math.min(0.3, speed * 0.03)); };
@@ -1533,7 +1534,9 @@ function frame(real) {
   shadowState = stir;
   if (following) city.cull(camera, sun.target.position, sun.shadow.camera.right);
   adapt(real);
+  const drawFrom = performance.now();
   composer.render();
+  perf.draw += performance.now() - drawFrom;
   camera.position.set(x, y, z);
 }
 
@@ -1567,11 +1570,57 @@ for (const [name, v] of Object.entries(views)) v.group.visible = name === weapon
 scene.remove(warm);
 for (const p of sprites.slice(0, 2)) p.s.visible = false;
 $('loading').hidden = true;
+// a readout of what the machine is doing, to tell where lag comes from (F3, or in the menu)
+const gl = renderer.getContext(), named = gl.getExtension('WEBGL_debug_renderer_info');
+const card = String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+const software = /swiftshader|llvmpipe|software|basic render/i.test(card);
+renderer.info.autoReset = false; // count all passes of a frame
+function showStats(on) {
+  $('stats').setAttribute('aria-checked', on);
+  $('perf').hidden = !on;
+  perf.last = 0;
+}
+function toggleStats() {
+  settings.stats = $('perf').hidden;
+  showStats(settings.stats);
+  store();
+}
+showStats(settings.stats ?? software); // drawing without a graphics card is worth saying unasked
+$('stats').addEventListener('click', toggleStats);
+addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); if (!e.repeat) toggleStats(); } });
+function measure(from) {
+  if ($('perf').hidden) return;
+  const now = performance.now();
+  if (!perf.last) Object.assign(perf, { since: now, frames: 0, worst: 0, busy: 0, draw: 0 });
+  else {
+    perf.frames++;
+    perf.worst = Math.max(perf.worst, now - perf.last);
+    perf.busy += now - from;
+  }
+  perf.last = now;
+  if (now - perf.since < 500 || !perf.frames) return;
+  const n = perf.frames, draw = Math.min(perf.draw / (n + 1), perf.busy / n);
+  $('perf').textContent = [
+    `${Math.round((n * 1000) / (now - perf.since))} khung/giây · khung chậm nhất ${Math.round(perf.worst)} ms`,
+    `tính ${(perf.busy / n - draw).toFixed(1)} ms · vẽ ${draw.toFixed(1)} ms · ${renderer.info.render.calls} lượt vẽ`,
+    `đồ họa ${gfx.name} · nét ${Math.round(full * sharp * 100)}% · ${world.moving.size} mảnh đang động · đã phá ${world.broken}`,
+    card,
+    ...(software ? ['Trình duyệt đang KHÔNG dùng card đồ họa: hãy bật "tăng tốc phần cứng" trong cài đặt trình duyệt.'] : []),
+  ].join('\n');
+  Object.assign(perf, { since: now, frames: 0, worst: 0, busy: 0, draw: 0 });
+}
+
 // an error must not end the game: three asks for the next frame only after this one returns
 let failed = 0, reported = new Set();
 function tick() {
   const real = Math.min(clock.getDelta(), 1 / 20);
-  if (!paused) return frame(real);
+  if (!paused) {
+    const from = performance.now();
+    renderer.info.reset();
+    frame(real);
+    return measure(from);
+  }
+  perf.last = 0;
   mixLoops(); // motors run down
   if (stale) { stale = false; composer.render(); } // resized or rebuilt behind the panel
 }
