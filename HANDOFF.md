@@ -104,6 +104,7 @@ Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba g�
 ## Đã kiểm tra độc lập
 
 - Một agent riêng đã chơi thử và chấm phòng, nhà, xe, tên lửa, thành phố, 8 phép và 5 vũ khí mới; các lỗi nặng và vừa agent đó tìm ra đã sửa xong.
+- Một agent riêng đã chơi thử đợt vòng tròn phép, hợp thể, súng mới, xe nổ, thang và người đi bộ; cột sáng cháy trắng, quả cầu lửa trắng xoá và thân rồng trơn do agent đó chỉ ra đã sửa.
 - Một agent riêng đã chơi thử đợt 9 vũ khí, 7 phép, tích chiêu, phép mới, vũ khí phép và phố đông xe.
 - Các lỗi agent đó tìm ra đã sửa: thiên thạch lớn không rơi, búa sấm giật vị trí, sóng xung kích chói trắng màn hình, xe máy và người lái như đồ chơi hoặc biến mất, chỗ xuất phát giữa đường, đồ vỉa hè chồng lên nhau, vài phép lớn nhìn từ xa chưa đã mắt.
 
@@ -120,6 +121,7 @@ Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba g�
 3. Vệt nắng trên ghế sofa đen trong phòng còn hơi gắt và viền hơi lởm chởm.
 4. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
 5. Phép lớn làm sập nhiều nhà cùng lúc vẫn có khung dài (trên máy ảo, riêng phần CPU: khoảng 180 ms với siêu tân tinh tích đầy) và để lại vài trăm mảnh vẽ riêng.
+6. Sau khi phá bốn tòa nhà còn khoảng 1400-1800 lượt vẽ con trên máy ảo (mảnh vỡ, tường của từng vật đã bung, sprite khói); chưa đo trên card đồ họa thật.
 
 ## Tài nguyên gốc không có trong kho
 
