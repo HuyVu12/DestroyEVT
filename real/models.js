@@ -1,4 +1,5 @@
 import { stressRatio } from './physics.js';
+import { rocket } from './rocket.js';
 
 // Every object is a list of small convex parts. Pure data (no three.js) so node can test it.
 // Part: { s: 'box' | 'cyl' | 'hull', m: material, p: [x, y, z], r: [rx, ry, rz], size | (rad, h, seg) | pts }
@@ -7,7 +8,7 @@ const PI = Math.PI;
 
 export function kit() {
   const parts = [];
-  const add = (part) => (parts.push({ r: [0, 0, 0], ...part }), part);
+  const add = (part) => (parts.push({ r: [0, 0, 0], ...part }), parts[parts.length - 1]);
   /** Box given by center and size. */
   const box = (m, x, y, z, w, h, d, extra) => add({ s: 'box', m, p: [x, y, z], size: [w, h, d], ...extra });
   /** Cylinder, axis 'x' | 'y' | 'z'. */
@@ -191,115 +192,6 @@ function house() {
   box('fabric', 1.7, F + 0.65, 0.68, 1.6, 0.5, 0.16);
   for (const s of [-1, 1]) box('fabric', 1.7 + s * 0.72, F + 0.5, 0.33, 0.16, 0.2, 0.54);
   return { parts, scale: 1, spawn: { x: 4.5, z: 9.5, aimY: 1.8 }, shadow: 10, supports: { walls: { x: 0, z: 0, reach: 5, safety: 3 } } };
-}
-
-/** A 62 m launch vehicle at full size, with its tower and pad. */
-function rocket() {
-  const { parts, box, cyl, hull } = kit();
-  const R = 2.6, N = 18, PAD = 0.5, BASE = 3.7, RING = 2, RINGS = 23;
-  const TAU = PI * 2;
-  const polar = (r, a, y) => [Math.cos(a) * r, y, Math.sin(a) * r];
-  /** Ring of curved panels between two heights. */
-  const ring = (m, y0, y1, r0, r1, t, n, extra) => {
-    for (let i = 0; i < n; i++) {
-      const pts = [];
-      for (const [y, r] of [[y0, r0], [y1, r1]])
-        for (const k of [i, i + 0.5, i + 1])
-          for (const rr of [r, Math.max(r - t, 0.05)]) pts.push(polar(rr, (k / n) * TAU, y));
-      hull(m, pts, extra);
-    }
-  };
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) box('concrete', -10 + i * 4, PAD / 2, -10 + j * 4, 3.99, PAD, 3.99);
-
-  // launch mount: four pillars carry the whole vehicle
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + PI / 4;
-    const [x, , z] = polar(2.9, a, 0);
-    box('steelDark', x, (PAD + BASE) / 2, z, 1, BASE - PAD, 1, { bear: 'hull', band: -1 });
-  }
-  cyl('steel', 0, BASE + 0.15, 0, 2.5, 0.3, 'y', 24);
-  // nine engines
-  for (let e = 0; e < 9; e++) {
-    const [x, , z] = e ? polar(1.75, ((e - 1) / 8) * TAU, 0) : [0, 0, 0];
-    const bell = [];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * TAU;
-      bell.push([x + Math.cos(a) * 0.6, 1.9, z + Math.sin(a) * 0.6], [x + Math.cos(a) * 0.27, 3.3, z + Math.sin(a) * 0.27]);
-    }
-    hull('steelDark', bell);
-    cyl('alu', x, 3.5, z, 0.3, 0.4, 'y', 12);
-  }
-
-  // hull, stiffening frames, two conduits
-  for (let k = 0; k < RINGS; k++) {
-    const y = BASE + k * RING;
-    const m = k === 14 || k === 15 ? 'paintBlack' : k === 6 || k === 20 ? 'paintRed' : 'white';
-    ring(m, y, y + RING - 0.01, R, R, 0.16, N, { bear: 'hull', band: k });
-    if (k % 2) ring('steel', y - 0.09, y + 0.09, R - 0.15, R - 0.15, 0.22, 12);
-    for (const a of [0.6, 3.9]) {
-      const [x, , z] = polar(R + 0.08, a, 0);
-      box('steel', x, y + RING / 2, z, 0.18, RING - 0.02, 0.26, { r: [0, -a, 0] });
-    }
-  }
-  const top = BASE + RINGS * RING;
-
-  // propellant tanks
-  for (let k = 0; k < 13; k++) cyl('tank', 0, BASE + 1.3 + k * 2, 0, 1.95, 1.99, 'y', 18);
-  cyl('steel', 0, BASE + 26.5, 0, 2.45, 0.4, 'y', 24);
-  for (let k = 0; k < 9; k++) cyl('tank', 0, BASE + 27.7 + k * 2, 0, 1.95, 1.99, 'y', 18);
-  cyl('steel', 0, top - 0.35, 0, 2.45, 0.4, 'y', 24);
-
-  // nose cone and antenna
-  const radii = [2.6, 2.45, 2.15, 1.72, 1.15, 0.55];
-  for (let i = 0; i < radii.length - 1; i++)
-    ring(i < 3 ? 'white' : 'paintRed', top + i * 1.8, top + (i + 1) * 1.8 - 0.01, radii[i], radii[i + 1], 0.16, N);
-  cyl('paintRed', 0, top + 9.4, 0, 0.55, 0.8, 'y', 16);
-  cyl('chrome', 0, top + 11.2, 0, 0.07, 2.8, 'y', 8);
-  for (let i = 0; i < 5; i++) cyl('glass', ...polar(R + 0.02, 1.2 + i * 0.3, top - 3), 0.3, 0.08, 'x', 16, { r: [PI / 2, 0, -(1.2 + i * 0.3) + PI / 2] });
-
-  // four tail fins in two halves, four grid fins higher up
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU;
-    const at = (r, y, t) => [Math.cos(a) * r - Math.sin(a) * t, y, Math.sin(a) * r + Math.cos(a) * t];
-    const plate = (profile) => hull('paintRed', [-0.12, 0.12].flatMap((t) => profile.map(([r, y]) => at(r, y, t))));
-    plate([[R - 0.05, BASE], [4.9, BASE], [4.6, BASE + 2.4], [R - 0.05, BASE + 2.4]]);
-    plate([[R - 0.05, BASE + 2.4], [4.6, BASE + 2.4], [3.3, BASE + 5.8], [R - 0.05, BASE + 5.8]]);
-    const b = a + PI / 4, y = BASE + 27;
-    const fin = (r, dy, t, w, h, d) =>
-      box('steelDark', Math.cos(b) * r - Math.sin(b) * t, y + dy, Math.sin(b) * r + Math.cos(b) * t, w, h, d, { r: [0, -b, 0] });
-    for (const t of [-0.7, -0.23, 0.23, 0.7]) fin(R + 0.7, 0, t, 1.4, 0.16, 0.07);
-    for (const r of [R + 0.1, R + 0.75, R + 1.4]) fin(r, 0, 0, 0.09, 0.18, 1.47);
-  }
-
-  // launch tower with platforms and service arms
-  const gx = -7.5, H = 3;
-  for (let k = 0; k < 21; k++) {
-    const y0 = PAD + k * H;
-    for (const x of [gx - 1.5, gx + 1.5]) for (const z of [-1.5, 1.5]) box('paintYellow', x, y0 + H / 2, z, 0.28, H - 0.01, 0.28, { bear: 'tower', band: k });
-    for (const z of [-1.5, 1.5]) {
-      box('paintYellow', gx, y0 + H - 0.12, z, 2.72, 0.22, 0.2);
-      box('paintYellow', gx, y0 + H / 2 - 0.1, z, 0.16, 3.9, 0.1, { r: [0, 0, k % 2 ? 0.76 : -0.76] });
-    }
-    for (const x of [gx - 1.5, gx + 1.5]) box('paintYellow', x, y0 + H - 0.12, 0, 0.2, 0.22, 2.72);
-    if (k % 3 === 2) for (const z of [-0.69, 0.69]) box('steelDark', gx, y0 + H + 0.04, z, 2.7, 0.08, 1.36);
-  }
-  for (const y of [PAD + 17.9, PAD + 35.9, PAD + 50.9]) {
-    for (const z of [-0.6, 0.6]) box('paintYellow', -4.3, y, z, 3.5, 0.3, 0.25);
-    box('steelDark', -4.3, y + 0.2, 0, 3.5, 0.08, 1.2);
-  }
-
-  // things of familiar size at the foot, so the scale reads at a glance
-  for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 3; j++) cyl(j === 1 ? 'paintRed' : 'paintBlack', 6.5 + i * 0.7, PAD + 0.45, 8 + j * 0.7, 0.3, 0.9, 'y', 14);
-  for (const [x, y, z] of [[9.6, 0.5, 7.2], [10.7, 0.5, 7.2], [10.15, 1.5, 7.2], [9.8, 0.5, 8.6]]) box('wood', x, PAD + y, z, 1, 1, 1);
-  for (const z of [-9, -5]) {
-    cyl('white', 9, PAD + 2.1, z, 1.4, 6, 'x', 20);
-    for (const x of [7, 11]) box('steelDark', x, PAD + 0.4, z, 0.4, 0.8, 2);
-  }
-  return {
-    parts, scale: 1, spawn: { x: 17, z: 40, aimY: 24 }, shadow: 45,
-    supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 2.5 }, tower: { x: gx, z: 0, reach: 2.4, safety: 4 } },
-  };
 }
 
 export const MODELS = { computer, house, rocket };

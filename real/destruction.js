@@ -8,6 +8,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
+import { lookGeometry } from './shapes.js';
 import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
 import { crackEnergy, shardCount, speedOf, penetrate, blast, blastReach, dentDepth } from './physics.js';
 
@@ -47,6 +48,7 @@ function boxUV(geo, tile, rect) {
 
 export function partGeometry(part, s) {
   let geo;
+  if (part.look) return lookGeometry(part.look, (p) => partGeometry(p, 1)).scale(s, s, s);
   if (part.s === 'box') {
     const [w, h, d] = part.size.map((v) => v * s);
     const radius = Math.min(part.round ? part.round * s : 0.012, Math.min(w, h, d) * 0.45);
@@ -170,7 +172,7 @@ export class World {
           pts: part.pts, solid: part.solid, mesh, mass: part.mass, colliders: [],
         };
       }
-      const key = JSON.stringify([part.s, part.m, part.size, part.rad, part.h, part.seg, part.pts, part.round, part.dent, part.uv, part.sharp]);
+      const key = JSON.stringify([part.s, part.m, part.size, part.rad, part.h, part.seg, part.pts, part.round, part.dent, part.uv, part.sharp, part.look]);
       if (!geos.has(key)) geos.set(key, partGeometry(part, s));
       const piece = {
         index, part, mat: part.m, standing: true, body: null, gen: 0,

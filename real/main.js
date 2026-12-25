@@ -82,6 +82,8 @@ viewPass.clear = false;
 viewPass.clearDepth = true;
 composer.addPass(viewPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.4, 3);
+// a mirror image of the sun is thousands of times brighter than paper: uncapped, its glow turns into a hard square
+bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = min( texture2D( tDiffuse, vUv ), vec4( 12.0 ) );');
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -543,6 +545,7 @@ function updateProjectiles(dt) {
 }
 
 // ---------- level ----------
+let vents = []; // where cold gas boils off
 let world, targetName, physicsReady = false, room = null, city = null, following = false;
 const outside = { sky: null, exposure: 1.15 };
 /** The air hides where the world ends. */
@@ -605,6 +608,7 @@ async function load(name) {
     }
     $('loading').hidden = true;
   }
+  if (name === 'rocket' && !materials.rocketSkin) Object.assign(materials, (await import('./rocketlook.js')).rocketMaterials());
   targetName = name;
   if (world?.held) world.held = null;
   world?.destroy(scene);
@@ -612,6 +616,7 @@ async function load(name) {
   const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
   following = !!model.follow;
   world = new World(scene, model, fx);
+  vents = model.vents?.map((p) => new THREE.Vector3(...p)) || [];
   world.fine = world.total > 3000; // a city needs decimals to show progress
   player.spawn(world, model.spawn);
   decals.splice(0).forEach((x) => scene.remove(x.d));
@@ -633,7 +638,7 @@ async function load(name) {
 // ---------- input ----------
 const ray = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-let firing = false, queued = false, cooldown = 0;
+let firing = false, queued = false, cooldown = 0, nextPuff = 0;
 
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 const canvas = renderer.domElement;
@@ -940,6 +945,11 @@ function frame() {
   }
 
   updateProjectiles(dt);
+  if (vents.length && (nextPuff -= dt) <= 0) {
+    nextPuff = 0.16;
+    if (world.broken > 40) vents = []; // the lines are torn
+    for (const at of vents) sprite(at, { color: 0xf4f7fa, size: 0.5, grow: 3.5, life: 2.2, speed: 0.5, rise: -0.5, opacity: 0.22 });
+  }
   world.step(dt);
   updateEffects(dt);
   updateViewmodel(dt);
