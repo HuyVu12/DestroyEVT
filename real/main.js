@@ -98,7 +98,7 @@ resize();
 
 // ---------- picture quality ----------
 let shadowDue = true, frames = 0;
-let auto = true, full = 1, sharp = 1, slow = 0, quick = 0, patience = 3, calmFor = 0;
+let auto = true, full = 1, sharp = 1, slow = 0, quick = 0, patience = 3, calmFor = 0, before = 0;
 function setRatio() {
   renderer.setPixelRatio(full * sharp);
   composer.setPixelRatio(full * sharp);
@@ -125,7 +125,9 @@ function chooseLevel(choice) {
 }
 // a machine that cannot keep up draws fewer pixels instead of fewer frames
 function adapt(dt) {
-  if (dt >= 0.05) return; // a single hiccup says nothing about the picture size
+  const alone = dt >= 0.05 && before < 0.05;
+  before = dt;
+  if (alone || dt > 0.5) return; // a single hiccup says nothing about the picture size
   slow = dt > 0.0215 ? slow + dt : Math.max(0, slow - dt * 2);
   quick = dt < 0.0185 ? quick + dt : 0;
   if (slow > 0.35) {
