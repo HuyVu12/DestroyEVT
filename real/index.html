@@ -16,7 +16,12 @@
   button:hover, .bar a:hover { background: rgb(255 255 255 / .12); }
   button:focus-visible, .bar a:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
   button[aria-pressed="true"] { background: rgb(255 255 255 / .2); border-color: #ffb45c; color: #ffd9a8; }
-  #weapons button { display: grid; justify-items: center; gap: 1px; min-width: 78px; }
+  #weapons button { display: grid; justify-items: center; gap: 1px; min-width: 70px; padding: 7px 8px; font-size: 13px; }
+  #spells { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px); }
+  #spells button { padding: 6px 10px; font-size: 12px; }
+  #spells button::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 8px var(--tone); }
+  #spells button[aria-pressed="true"] { border-color: var(--tone); color: #fff; }
+  .casting #help { bottom: 134px; }
   #weapons small { font-size: 10px; opacity: .55; }
   #hud { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); width: 220px; text-align: center; text-shadow: 0 1px 3px #000c; pointer-events: none; }
   #meter { height: 6px; margin-top: 5px; background: rgb(0 0 0 / .45); border-radius: 3px; overflow: hidden; }
@@ -30,7 +35,7 @@
   /* while playing only the crosshair and a faint weapon bar stay */
   .bar, #hud, #help, #settings { transition: opacity .25s; }
   .playing #targets, .playing #help, .playing #settings { opacity: 0; pointer-events: none; }
-  .playing #weapons, .playing #hud { opacity: .45; pointer-events: none; }
+  .playing #weapons, .playing #spells, .playing #hud { opacity: .45; pointer-events: none; }
   .playing #cross::before { opacity: 0; }
   #hint { position: fixed; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-weight: 500; font-size: 13px; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
   #hint kbd { font: 700 12px system-ui; border: 1px solid #fffa; border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
@@ -49,8 +54,10 @@
   @media (pointer: coarse) { .touch { display: inline; } .pad { display: block; } .mouse, #settings label:not(:first-child), #hint { display: none; } }
   @media (max-width: 640px) {
     button, .bar a { padding: 6px 7px; font-size: 12px; }
-    #weapons button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 11px; }
-    #weapons { width: calc(100vw - 16px); }
+    #weapons button { min-width: max-content; flex: 1; padding: 6px 7px; font-size: 11px; }
+    #weapons, #spells { width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+    #spells { bottom: 58px; }
+    .casting #help { display: none; }
     #weapons small { display: none; }
     #targets { flex-wrap: wrap; justify-content: center; width: calc(100vw - 16px); }
     #hud { top: 108px; }
@@ -80,7 +87,8 @@
   <a href="../voxel/">Bản khối vuông</a>
 </nav>
 <div id="hud"><div id="score" aria-live="polite">Đã phá 0%</div><div id="meter"><div id="fill"></div></div></div>
-<div id="help"><span class="mouse">Bấm vào cảnh để chơi · WASD: đi · Shift: chạy · C: ngồi · Space: nhảy · Chuột phải: ngắm · E: cầm đồ, bấm chuột để ném · Q: vũ khí trước · Esc: nhả chuột</span><span class="touch">Kéo: nhìn quanh · Chạm: đánh</span></div>
+<div id="help"><span class="mouse">Bấm vào cảnh để chơi · WASD: đi · Shift: chạy · C: ngồi · Space: nhảy · Chuột phải: ngắm · E: cầm đồ, bấm chuột để ném · Q: vũ khí trước · Sách phép: F hoặc chuột phải để đổi phép · Esc: nhả chuột</span><span class="touch">Kéo: nhìn quanh · Chạm: đánh</span></div>
+<nav class="bar" id="spells" aria-label="Chọn phép" hidden></nav>
 <nav class="bar" id="weapons" aria-label="Chọn vũ khí">
   <button data-weapon="hammer"><small>1</small>Búa tạ</button>
   <button data-weapon="pistol"><small>2</small>Súng lục</button>
@@ -88,6 +96,12 @@
   <button data-weapon="shotgun"><small>4</small>Shotgun</button>
   <button data-weapon="bazooka"><small>5</small>Bazooka</button>
   <button data-weapon="grenade"><small>6</small>Lựu đạn</button>
+  <button data-weapon="book"><small>7</small>Sách phép</button>
+  <button data-weapon="minigun"><small>8</small>Súng 6 nòng</button>
+  <button data-weapon="launcher"><small>9</small>Phóng lựu</button>
+  <button data-weapon="laser"><small>0</small>Súng laser</button>
+  <button data-weapon="charge"><small>-</small>Mìn hẹn giờ</button>
+  <button data-weapon="chainsaw"><small>=</small>Cưa máy</button>
 </nav>
 <div id="cross" aria-hidden="true"></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>

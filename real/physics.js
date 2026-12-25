@@ -8,6 +8,11 @@ export const ARMS = {
   shotgun: { m: 0.0035, v: 400, d: 0.0084 }, // one of nine 00 buckshot pellets
   bazooka: { tnt: 3 }, // RPG-7 with a thermobaric TBG-7V warhead
   grenade: { tnt: 0.24 }, // M67
+  minigun: { m: 0.0095, v: 850, d: 0.00762 }, // 7.62x51 mm
+  launcher: { tnt: 0.09 }, // 40 mm high explosive
+  charge: { tnt: 0.76 }, // one block of C4, 0.57 kg
+  laser: { E: 2600 }, // per tick of 1/20 s; a real 50 kW cutting beam
+  saw: { E: 700 }, // per tick
 };
 
 export const energy = (m, v) => 0.5 * m * v * v;

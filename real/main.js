@@ -7,8 +7,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
-import { loadWeapons, grenadeModel } from './weapons.js';
-import { initAudio, play, rumble, toggleMute } from './sound.js';
+import { loadWeapons, grenadeModel, chargeModel, clock as clockFace } from './weapons.js';
+import { createMagic, SPELLS, Band } from './magic.js';
+import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
 import { loadRoom, compileAhead } from './room.js';
 import { ARMS, energy, speedAfter } from './physics.js';
@@ -264,7 +265,28 @@ brickImage.onload = () => {
 };
 brickImage.src = 'assets/brick_col.jpg';
 const decals = [];
-let surfaceNormal = null, trauma = 0, freeze = 0;
+let surfaceNormal = null, trauma = 0, freeze = 0, flare = 0;
+const lampColor = new THREE.Color();
+/** The one lamp all effects share: a second one would make every shader more expensive. */
+function glow(at, power, color = 0xffa640) {
+  if (targetName === 'room') power *= 0.3; // the eye is used to less light in there
+  if (power <= flash.intensity) return;
+  flash.position.copy(at);
+  flash.color.copy(lampColor.set(color));
+  flash.intensity = calm ? Math.min(25, power) : power;
+}
+
+// ---------- spells ----------
+const magic = createMagic({
+  scene, renderer, sprite, chip, explode, glow,
+  world: () => world,
+  def: (mat) => materials[mat],
+  ignite(at, life) { if (fires.length < 6) fires.push({ at: at.clone().setY(Math.max(0.15, at.y)), life, due: 0, small: true }); },
+  scorch(at, normal, size = 1) { fx.mark(scarGeo, sootMat, at, normal, null, size); },
+  indoors: () => targetName === 'room',
+  shake: (n) => (trauma = Math.max(trauma, n)),
+  flare: (n) => (flare = calm ? 0 : Math.max(flare, n)),
+});
 
 // ---------- burning propellant ----------
 const FIREBALLS = 3; // per launch vehicle; more would only hide the wreck
@@ -280,7 +302,7 @@ function burn(dt) {
     f.life -= dt;
     if ((f.due -= dt) > 0) continue;
     f.due = 0.09;
-    const at = f.at.clone().add(new THREE.Vector3(rand(-1.3, 1.3), 0, rand(-1.3, 1.3))), k = Math.min(1, f.life / 6);
+    const wide = f.small ? 0.5 : 1.3, at = f.at.clone().add(new THREE.Vector3(rand(-wide, wide), 0, rand(-wide, wide))), k = Math.min(1, f.life / 6) * (f.small ? 0.6 : 1);
     sprite(at, { color: Math.random() < 0.5 ? 0xff7a1a : 0xffa838, size: rand(0.7, 1.3) * k, grow: 0.6, life: rand(0.5, 0.9), speed: 0.4, rise: 3.2, glow: 2.4, opacity: 0.8 });
     if (Math.random() < 0.4) sprite(at.setY(at.y + 1.4), { color: 0x2a2725, size: rand(1, 1.6), grow: 3, life: rand(2.5, 4), speed: 0.5, rise: 2.4, opacity: 0.4 * k });
   }
@@ -307,8 +329,9 @@ const fx = {
     if (!surfaceNormal) return;
     this.mark(holeGeo, holeMat, at, surfaceNormal, piece);
   },
-  mark(geo, mat, at, normal, piece) {
+  mark(geo, mat, at, normal, piece, size = 1) {
     const d = new THREE.Mesh(geo, mat);
+    d.scale.setScalar(size);
     d.position.copy(at).addScaledVector(normal, 0.002 + decals.length * 0.00002);
     d.lookAt(d.position.clone().add(normal));
     d.rotateZ(rand(0, 6));
@@ -347,7 +370,7 @@ function scar(at) {
 }
 
 function explode(at, tnt) {
-  const radius = tnt > 1 ? 2.4 : 1.7;
+  const radius = tnt > 1 ? 2.4 : tnt < 0.12 ? 1.2 : 1.7;
   scar(at);
   world.explode(at, tnt);
   sprite(at, { color: 0xfff2c0, size: radius * 1.6, grow: 1.5, life: 0.12, glow: 9, opacity: 1 });
@@ -356,8 +379,7 @@ function explode(at, tnt) {
   for (let i = 0; i < 18; i++)
     sprite(at, { color: i % 3 ? 0x3a3734 : 0x6d665d, size: rand(0.5, 1.1), grow: 3, life: rand(1.6, 3.2), speed: radius * 0.9, rise: rand(0.4, 1.4), opacity: 0.6 });
   for (let i = 0; i < 45; i++) chip(at, 0xffb347, 0.022, rand(5, 14), rand(0.3, 0.9), 6, 9);
-  flash.position.copy(at).y += 0.4;
-  flash.intensity = calm ? 25 : 140;
+  glow(at.clone().setY(at.y + 0.4), 60 + 80 * Math.min(1, tnt * 4));
   trauma = Math.min(1, trauma + 5 / Math.max(5, camera.position.distanceTo(at)));
   const delay = camera.position.distanceTo(at) / 340;
   play('boom', { vol: 1.4, wet: 1, delay });
@@ -374,6 +396,12 @@ const WEAPONS = {
   shotgun: { every: 0.85, pose: [0.18, -0.2, -0.58], kick: 0.13, ammo: 'shotgun' },
   bazooka: { every: 1.1, pose: [0.27, -0.25, -0.55], kick: 0.1 },
   grenade: { every: 0.8, pose: [0.24, -0.2, -0.55] },
+  book: { every: 0.5, pose: [0.03, -0.2, -0.56] },
+  minigun: { every: 0.033, pose: [0.22, -0.3, -0.5], kick: 0.012, auto: true, ammo: 'rifle', spin: 0.5 }, // spin: seconds to full speed
+  launcher: { every: 0.42, pose: [0.19, -0.2, -0.52], kick: 0.09 },
+  laser: { every: 0.05, pose: [0.17, -0.19, -0.5], auto: true, spin: 0.22, hold: true },
+  charge: { every: 0.6, pose: [0.2, -0.17, -0.5] },
+  chainsaw: { every: 0.05, pose: [0.17, -0.3, -0.62], auto: true, spin: 0.2, hold: true },
 };
 const views = {};
 for (const [name, view] of Object.entries(await loadWeapons())) {
@@ -383,7 +411,7 @@ for (const [name, view] of Object.entries(await loadWeapons())) {
   viewScene.add(view.group);
   views[name] = view;
 }
-let weapon, tuck = 0, recoil = 0, sinceShot = 9, pendingSwing = null;
+let weapon, power = 0, spell = 0, tuck = 0, recoil = 0, sinceShot = 9, pendingSwing = null;
 
 const muzzleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(0xffc060).multiplyScalar(7), blending: THREE.AdditiveBlending, depthTest: false }));
 muzzleSprite.visible = false;
@@ -462,10 +490,26 @@ function fire() {
     pendingSwing = { at: 0.14, ndc: pointer.clone() };
     return;
   }
+  if (weapon === 'book') {
+    ray.setFromCamera(pointer, camera);
+    trauma = Math.max(trauma, 0.12);
+    viewFlash.position.set(0.15, -0.05, -0.6);
+    viewFlash.color.copy(view.tint);
+    viewFlash.intensity = 1;
+    for (let i = 0; i < 8; i++) chip(muzzleWorld(), SPELLS[spell].color, 0.006, 2, 0.4, 5, 1);
+    magic.cast(SPELLS[spell].id, muzzleWorld(), camera.position.clone(), ray.ray.direction.clone());
+    cooldown = SPELLS[spell].every;
+    return;
+  }
+  if (weapon === 'laser') return burnBeam();
+  if (weapon === 'chainsaw') return saw();
   recoil = w.kick || 0;
+  view.fired?.();
   if (w.ammo) {
+    viewFlash.color.set(0xffb050);
     const heavy = weapon === 'shotgun';
-    play(w.ammo, { vol: 1, wet: heavy ? 0.9 : 0.5 });
+    if (weapon === 'minigun') { if ((burstCount = (burstCount + 1) % 2)) play('rifle', { vol: 0.75, rate: 1.25, wet: 0.5 }); }
+    else play(w.ammo, { vol: 1, wet: heavy ? 0.9 : 0.5 });
     if (heavy) {
       for (let i = 0; i < 9; i++) bullet(pointer.clone().add(new THREE.Vector2(rand(-0.035, 0.035) / camera.aspect, rand(-0.035, 0.035))), ARMS.shotgun);
     } else bullet(pointer.clone().add(new THREE.Vector2(rand(-0.006, 0.006), rand(-0.006, 0.006))), ARMS[weapon]);
@@ -476,22 +520,21 @@ function fire() {
     muzzleSprite.material.rotation = rand(0, 6.3);
     viewFlash.position.copy(muzzleSprite.position);
     viewFlash.intensity = 1.6;
-    flash.position.copy(muzzleWorld());
-    flash.intensity = 8;
+    glow(muzzleWorld(), 8);
     trauma = Math.max(trauma, heavy ? 0.4 : 0.2);
     // the muzzle climbs and drifts; you have to pull it back down
-    kick.pitch += heavy ? 0.045 : weapon === 'rifle' ? 0.009 : 0.016;
-    kick.yaw += rand(-1, 1) * (heavy ? 0.01 : 0.005);
+    kick.pitch += heavy ? 0.045 : weapon === 'rifle' ? 0.009 : weapon === 'minigun' ? 0.0022 : 0.016;
+    kick.yaw += rand(-1, 1) * (heavy ? 0.01 : weapon === 'minigun' ? 0.0022 : 0.005);
     if (heavy) setTimeout(() => ejectShell(view), 380);
     else ejectShell(view);
-    sprite(muzzleWorld(), { color: 0xb9b6b0, size: 0.09, grow: 3.5, life: 0.5, speed: 0.15, rise: 0.3, opacity: 0.25 });
+    if (weapon !== 'minigun' || burstCount) sprite(muzzleWorld(), { color: 0xb9b6b0, size: 0.09, grow: 3.5, life: 0.5, speed: 0.15, rise: 0.3, opacity: 0.25 });
     return;
   }
   ray.setFromCamera(pointer, camera);
   const dir = ray.ray.direction.clone();
   const hit = world.raycast(ray.ray.origin.clone(), dir.clone());
   // a thrown grenade only carries so far
-  const reach = weapon === 'grenade' ? 28 : 250;
+  const reach = weapon === 'grenade' ? 28 : weapon === 'launcher' ? 60 : weapon === 'charge' ? 14 : 250;
   const target = hit && hit.distance < reach ? hit.point : ray.ray.origin.clone().addScaledVector(dir, reach);
   const from = muzzleWorld();
   if (weapon === 'bazooka') {
@@ -507,6 +550,26 @@ function fire() {
     play('bazooka', { vol: 1.2, wet: 0.8 });
     trauma = Math.max(trauma, 0.35);
     kick.pitch += 0.03;
+  } else if (weapon === 'charge') {
+    const m = chargeModel(), normal = hit && hit.distance < reach ? hit.normal : null;
+    scene.add(m);
+    charges.push({ m, from, to: target, normal, t: 0, flight: Math.min(0.5, 0.12 + from.distanceTo(target) * 0.03), fuse: FUSE, shown: -1, piece: hit?.piece });
+    play('swing', { vol: 0.4, rate: 1.1 });
+  } else if (weapon === 'launcher') {
+    const m = new THREE.Group();
+    m.add(new THREE.Mesh(slugGeo, slugMat), new THREE.Mesh(slugTip, shellMats.brass));
+    scene.add(m);
+    const speed = 62, dir = target.clone().sub(from), t = dir.length() / speed; // 76 m/s in the field; slower here so that you see it fly
+    const vel = dir.divideScalar(t);
+    vel.y += 0.5 * 9.81 * t;
+    grenades.push({ m, pos: from.clone(), vel, fuse: 5, spin: 0, impact: ARMS.launcher.tnt });
+    m.position.copy(from);
+    play('bazooka', { vol: 0.8, rate: 1.7, wet: 0.5 });
+    play('hit', { vol: 0.7, rate: 0.55 });
+    trauma = Math.max(trauma, 0.3);
+    kick.pitch += 0.026;
+    glow(from, 6);
+    for (let i = 0; i < 3; i++) sprite(from, { color: 0xc8c4bc, size: 0.14, grow: 4, life: 0.7, speed: 0.7, rise: 0.3, opacity: 0.35 });
   } else {
     const m = grenadeModel();
     m.scale.setScalar(2.4);
@@ -522,7 +585,104 @@ function fire() {
 }
 
 const rocketMat = new THREE.MeshStandardMaterial({ color: 0x55613a, roughness: 0.5, metalness: 0.4 });
-const shots = [], grenades = [];
+const slugGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.06, 14).rotateX(Math.PI / 2), slugTip = new THREE.SphereGeometry(0.03, 14, 10).translate(0, 0, 0.03), slugMat = new THREE.MeshStandardMaterial({ color: 0x3f4a2c, roughness: 0.6 });
+const shots = [], grenades = [], charges = [];
+const FUSE = 4; // seconds on the clock of a charge
+let burstCount = 0;
+
+// ---------- tools that work as long as you hold the button ----------
+const beamBand = new Band(0x36ff9a, 2);
+scene.add(beamBand.mesh);
+let beamEnd = null, lastBurn = 0;
+/** One tick of the laser: it goes through glass and eats into the rest. */
+function burnBeam() {
+  ray.setFromCamera(pointer, camera);
+  const { origin, direction } = ray.ray, at = origin.clone(), dir = direction.clone();
+  beamEnd = origin.clone().addScaledVector(dir, 220);
+  for (let pass = 0; pass < 4; pass++) {
+    const hit = world.raycast(at.clone(), dir.clone());
+    if (!hit) return;
+    beamEnd = hit.point;
+    const { piece } = hit, clear = piece && /glass/i.test(piece.mat);
+    if (piece) world.hit(piece, hit.point, dir, { E: ARMS.laser.E * (clear ? 0.01 : 1), p: 0, slow: true });
+    if (clear) { at.copy(hit.point).addScaledVector(dir, 0.04); continue; }
+    glow(hit.point.clone().addScaledVector(hit.normal, 0.25), 9, 0x6dffb8);
+    sprite(hit.point, { color: 0xffe0a0, size: 0.16, grow: 1.5, life: 0.08, glow: 6, opacity: 1 });
+    for (let i = 0; i < 3; i++) chip(hit.point, 0xffb040, 0.007, 3.5, rand(0.2, 0.6), 7);
+    if ((lastBurn = (lastBurn + 1) % 3) === 0) {
+      sprite(hit.point, { color: 0x6a645c, size: 0.12, grow: 5, life: 1.2, speed: 0.2, rise: 0.8, opacity: 0.3 });
+      if (!piece || (piece.standing && !piece.gone)) fx.mark(burnGeo, sootMat, hit.point, hit.normal, piece || null);
+    }
+    return;
+  }
+}
+const burnGeo = new THREE.PlaneGeometry(0.16, 0.16), SAW_REACH = 1.75;
+let biting = 0; // how hard the saw works right now
+function saw() {
+  ray.setFromCamera(pointer, camera);
+  const dir = ray.ray.direction.clone(), hit = world.raycast(ray.ray.origin.clone(), dir.clone());
+  if (!hit || hit.distance > SAW_REACH) return;
+  biting = 0.12;
+  const { piece } = hit, solid = piece ? materials[piece.mat] : materials.concrete;
+  if (piece) {
+    world.hit(piece, hit.point, dir, { E: ARMS.saw.E, p: 0, slow: true });
+    if (!piece.gone && !piece.standing && piece.body) world.shove(piece, hit.point, new THREE.Vector3(0, -0.3, 0).addScaledVector(dir, -1).normalize(), Math.min(12, piece.mass)); // the chain drags it towards you
+  }
+  const back = hit.point.clone().addScaledVector(dir, -0.05);
+  for (let i = 0; i < 4; i++) chip(back, solid.sheet ? 0xffc060 : solid.dust, solid.sheet ? 0.007 : 0.012, solid.sheet ? 7 : 3.5, rand(0.25, 0.7), solid.sheet ? 7 : 0);
+  if (Math.random() < 0.4) sprite(back, { color: solid.dust, size: 0.12, grow: 4, life: 0.7, speed: 0.6, rise: 0.1, opacity: 0.35 });
+  if (solid.sheet) glow(back, 5);
+  play(solid.sheet ? 'metal' : solid.sound, { vol: 0.3, rate: 1.9, gap: 0.09 });
+  trauma = Math.max(trauma, 0.24);
+}
+/** What keeps running between the ticks: motors, the beam itself, charges with their clocks. */
+function updateTools(dt, trigger) {
+  const w = WEAPONS[weapon], view = views[weapon];
+  power = THREE.MathUtils.clamp(power + (w.spin ? (trigger ? dt / w.spin : -dt / (w.spin * 2.4)) : -1), 0, 1);
+  biting = Math.max(0, biting - dt);
+  if (weapon === 'minigun') loop('spin', power * 0.35, 0.35 + power * 0.9);
+  else if (weapon === 'laser') loop('laser', power * 0.45, 0.6 + power * 0.5);
+  else if (weapon === 'chainsaw') {
+    loop('saw', 0.16 + power * 0.34, (biting ? 1.15 : 1) * (0.75 + power * 1.5) * (1 + 0.04 * Math.sin(clockTime * 31)));
+    if (Math.random() < dt * (3 + power * 14)) sprite(muzzleWorld(), { color: 0x8a8a90, size: 0.05, grow: 5, life: 0.5, speed: 0.2, rise: 0.5, opacity: 0.12 });
+  }
+  const on = weapon === 'laser' && power > 0.4 && beamEnd && sinceShot < 0.12;
+  beamBand.mesh.visible = on;
+  if (on) {
+    beamBand.beam(muzzleWorld(), beamEnd, 0.06);
+    beamBand.mesh.material.uniforms.power.value = 0.8 + 0.2 * Math.sin(clockTime * 90);
+  }
+  for (let i = charges.length - 1; i >= 0; i--) {
+    const c = charges[i], { face, led } = c.m.userData;
+    c.t += dt;
+    if (c.t < c.flight) {
+      const k = c.t / c.flight;
+      c.m.position.lerpVectors(c.from, c.to, k).y += Math.sin(k * Math.PI) * 0.35;
+      c.m.rotation.x += dt * 9;
+      continue;
+    }
+    if (!c.stuck) {
+      c.stuck = true;
+      const n = c.normal || new THREE.Vector3(0, 1, 0);
+      if (!c.normal) c.to.y = Math.max(0.03, world.raycast(c.to.clone(), new THREE.Vector3(0, -1, 0), true)?.point.y ?? 0);
+      c.m.position.copy(c.to).addScaledVector(n, 0.025);
+      c.m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+      if (c.piece?.pos) { const back = c.piece.quat.clone().invert(); c.hold = c.m.position.clone().sub(c.piece.pos).applyQuaternion(back); c.lean = back.multiply(c.m.quaternion.clone()); }
+      play('hit', { vol: 0.5, rate: 1.5 });
+    }
+    if (c.hold && !c.piece.gone) { c.m.position.copy(c.hold).applyQuaternion(c.piece.quat).add(c.piece.pos); c.m.quaternion.copy(c.piece.quat).multiply(c.lean); } // rides along on what it sticks to
+    c.fuse -= dt;
+    const second = Math.max(0, Math.ceil(c.fuse)), rate = c.fuse < 1 ? 8 : 2, beat = (c.fuse * rate) % 1;
+    if (second !== c.shown) { c.shown = second; face.material = clockFace(second); }
+    const lit = beat > 0.6;
+    if (lit !== c.lit) { c.lit = lit; led.material.color.set(lit ? 0xff2010 : 0x300000).multiplyScalar(lit ? 8 : 1); if (lit) sweep(1900, 1880, 0.07, 0.12 * Math.min(1, 6 / Math.max(3, camera.position.distanceTo(c.m.position))), 'square'); }
+    if (c.fuse <= 0) {
+      scene.remove(c.m);
+      charges.splice(i, 1);
+      explode(c.m.position.clone(), ARMS.charge.tnt);
+    }
+  }
+}
 
 function updateProjectiles(dt) {
   for (let i = shots.length - 1; i >= 0; i--) {
@@ -548,7 +708,9 @@ function updateProjectiles(dt) {
     if (speed > 0.2) {
       const dir = g.vel.clone().divideScalar(speed);
       const hit = world.raycast(g.pos.clone(), dir, true);
+      if (g.impact) g.m.lookAt(g.pos.clone().add(dir));
       if (hit && hit.distance <= speed * dt + 0.13) {
+        if (g.impact) { g.pos.copy(hit.point).addScaledVector(hit.normal, 0.1); g.fuse = 0; }
         const n = hit.normal;
         // a grenade thuds: little bounce off the surface, some slide along it
         const into = g.vel.dot(n);
@@ -559,14 +721,15 @@ function updateProjectiles(dt) {
         g.spin *= 0.5;
       }
     }
-    g.pos.addScaledVector(g.vel, dt);
+    if (g.impact && g.fuse > 0 && Math.random() < 0.6) sprite(g.pos, { color: 0xb5b0a8, size: 0.06, grow: 4, life: 0.5, speed: 0.05, opacity: 0.25 });
+    if (g.fuse > 0) g.pos.addScaledVector(g.vel, dt);
     g.pos.y = Math.max(g.pos.y, 0.13);
     g.m.position.copy(g.pos);
     g.m.rotation.x += g.spin * dt;
     if (g.fuse <= 0) {
       scene.remove(g.m);
       grenades.splice(i, 1);
-      explode(g.pos, ARMS.grenade.tnt);
+      explode(g.pos, g.impact || ARMS.grenade.tnt);
     }
   }
 }
@@ -664,7 +827,8 @@ async function load(name) {
   world.fine = world.total > 3000; // a city needs decimals to show progress
   player.spawn(world, model.spawn);
   decals.splice(0).forEach((x) => scene.remove(x.d));
-  [...shots.splice(0), ...grenades.splice(0)].forEach((x) => scene.remove(x.m));
+  magic.clear();
+  [...shots.splice(0), ...grenades.splice(0), ...charges.splice(0)].forEach((x) => scene.remove(x.m));
   const e = model.shadow;
   sun.target.position.set(0, name === 'room' ? 1.2 : following ? 0 : e * 0.4, 0);
   if (following) sun.target.position.set(model.spawn.x, 0, model.spawn.z);
@@ -748,7 +912,8 @@ canvas.addEventListener('pointerdown', (e) => {
     drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() });
     return;
   }
-  if (e.button === 2 && locked()) zooming = true;
+  if (e.button === 2 && weapon === 'book') turnTo(spell + 1);
+  else if (e.button === 2 && locked()) zooming = true;
   if (e.button !== 0) return;
   if (!locked()) {
     aimAt(e.clientX, e.clientY);
@@ -830,7 +995,12 @@ $('use').addEventListener('pointerdown', (e) => { e.preventDefault(); use(); });
 function pick(name) {
   if (weapon && weapon !== name) lastWeapon = weapon;
   if (weapon) views[weapon].group.visible = false;
+  if (name === 'chainsaw' && weapon !== name) sweep(40, 95, 0.5, 0.4, 'sawtooth'); // pulled to life
+  if (name === 'book' && weapon !== name) { play('step', { vol: 0.3, rate: 0.6 }); sweep(500, 1500, 0.5, 0.12); }
   weapon = name;
+  power = 0;
+  $('spells').hidden = name !== 'book';
+  document.body.classList.toggle('casting', name === 'book');
   views[weapon].group.visible = true;
   recoil = 0;
   sinceShot = 9;
@@ -840,6 +1010,22 @@ function pick(name) {
   muzzleSprite.visible = false;
   for (const b of document.querySelectorAll('[data-weapon]')) b.setAttribute('aria-pressed', b.dataset.weapon === name);
 }
+/** Turn the book to spell `i`. */
+function turnTo(i) {
+  const n = SPELLS.length, to = ((i % n) + n) % n;
+  if (to !== spell) { views.book.show(to, i > spell ? 1 : -1); sweep(2600, 700, 0.22, 0.25); play('step', { vol: 0.12, rate: 1.9 }); }
+  spell = to;
+  for (const b of $('spells').children) b.setAttribute('aria-pressed', +b.dataset.spell === spell);
+}
+SPELLS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.dataset.spell = i;
+  b.style.setProperty('--tone', '#' + s.color.toString(16).padStart(6, '0'));
+  b.textContent = s.name;
+  b.onclick = () => { initAudio(); turnTo(i); };
+  $('spells').append(b);
+});
+turnTo(0);
 const mute = () => ($('mute').textContent = toggleMute() ? '🔇' : '🔊');
 $('mute').onclick = mute;
 $('reset').onclick = () => load(targetName);
@@ -847,11 +1033,12 @@ for (const b of document.querySelectorAll('[data-target]')) b.onclick = () => lo
 for (const b of document.querySelectorAll('[data-weapon]')) b.onclick = () => { initAudio(); pick(b.dataset.weapon); };
 // a focused button would swallow Space
 for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
-const names = Object.keys(WEAPONS);
+const names = Object.keys(WEAPONS), KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const n = names[e.key - 1];
+  const n = names[KEYS.indexOf(e.key)];
   if (n) pick(n);
+  else if (e.code === 'KeyF' && weapon === 'book') turnTo(spell + (e.shiftKey ? -1 : 1));
   else if (e.code === 'KeyR') load(targetName);
   else if (e.code === 'KeyE' && !e.repeat) use();
   else if (e.code === 'KeyQ') pick(lastWeapon);
@@ -881,6 +1068,7 @@ function updateViewmodel(dt) {
   const step = Math.sin(walked) * 0.008 * Math.min(1.4, player.moving) * (calm ? 0 : 1);
   g.position.set(w.pose[0] * sideways * (1 - 0.35 * (zoom - 1)) - lag(sway.x) + step, w.pose[1] + bob - low + lag(sway.y), w.pose[2] + recoil);
   g.rotation.set(recoil * 1.6 + pointer.y * 0.22 - lag(sway.y) * 2 - tuck * 0.25, -pointer.x * 0.3 + 0.08 + lag(sway.x) * 2.5 + tuck * 0.35, lag(sway.x) * 2);
+  view.update?.(dt, clockTime, sinceShot, power);
   const a = view.action;
   a.visible = true;
   if (weapon === 'hammer') {
@@ -890,7 +1078,7 @@ function updateViewmodel(dt) {
   } else if (weapon === 'pistol') a.position.x = view.home.x - (sinceShot < 0.06 ? 0.035 : 0); // the scan's barrel runs along x
   else if (weapon === 'rifle') a.position.z = view.home.z + (sinceShot < 0.06 ? 0.04 : 0);
   else if (weapon === 'shotgun') a.position.z = view.home.z + (sinceShot > 0.3 && sinceShot < 0.65 ? Math.sin(((sinceShot - 0.3) / 0.35) * Math.PI) * 0.09 : 0);
-  else {
+  else if (!view.update) {
     a.visible = sinceShot > w.every * 0.75; // reloading
   }
   if (muzzleSprite.visible && sinceShot > 0.045) muzzleSprite.visible = false;
@@ -931,12 +1119,13 @@ function updateEffects(dt) {
     if (tracers[i].life <= 0) { scene.remove(tracers[i].m); tracers.splice(i, 1); }
   }
   flash.intensity *= Math.exp(-dt * 10);
-  viewFlash.intensity *= Math.exp(-dt * 30);
+  viewFlash.intensity *= Math.exp(-dt * (weapon === 'book' ? 7 : 30));
+  flare *= Math.exp(-dt * 12);
+  renderer.toneMappingExposure = (targetName === 'room' ? 4 : outside.exposure) * (1 + flare);
 }
 
 const clock = new THREE.Clock();
-function frame() {
-  const real = Math.min(clock.getDelta(), 1 / 20);
+function frame(real) {
   clockTime += real;
   freeze -= real;
   const dt = freeze > 0 ? real * 0.05 : real; // hit-stop: a heavy blow lands for a few hundredths of a second
@@ -971,7 +1160,10 @@ function frame() {
 
   cooldown -= dt;
   const w = WEAPONS[weapon];
-  if (cooldown <= 0 && (queued || (firing && w.auto))) {
+  const trigger = (firing || queued) && !world.held;
+  updateTools(dt, trigger && (w.auto || w.hold));
+  if (cooldown <= 0 && w.spin && trigger && power < 0.75) { if (!firing) queued = power > 0; } // still getting up to speed
+  else if (cooldown <= 0 && (queued || (firing && w.auto))) {
     queued = false;
     cooldown = w.every;
     fire();
@@ -996,6 +1188,8 @@ function frame() {
   }
 
   updateProjectiles(dt);
+  magic.update(dt);
+  mixLoops();
   if (vents.length && (nextPuff -= dt) <= 0) {
     nextPuff = 0.16;
     if (world.broken > 40) vents = []; // the lines are torn
@@ -1056,12 +1250,18 @@ warm.add(grenadeModel(), ...[holeMat, craterMat, scarMat, sootMat].map((m) => Ob
 for (const p of sprites.slice(0, 2)) p.s.visible = true;
 chip(new THREE.Vector3(0, 1, 0), 0x999999, 0.001, 0, 0.1);
 chip(new THREE.Vector3(0, 1, 0), 0xffffff, 0.001, 0, 0.1, 6);
+magic.warm(true);
+beamBand.mesh.visible = true;
+for (const v of Object.values(views)) v.group.visible = true;
 scene.add(warm);
 await Promise.all([compileAhead(renderer, scene, camera), compileAhead(renderer, viewScene, viewCamera)]);
 composer.render();
+magic.warm(false);
+beamBand.mesh.visible = false;
+for (const [name, v] of Object.entries(views)) v.group.visible = name === weapon;
 scene.remove(warm);
 for (const p of sprites.slice(0, 2)) p.s.visible = false;
 $('loading').hidden = true;
-renderer.setAnimationLoop(frame);
+renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20)));
 document.body.dataset.ready = 'yes';
-window.game = { get world() { return world; }, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), pick, load, use }; // used by the end-to-end test
+window.game = { get world() { return world; }, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, magic, frame, composer, pick, load, use }; // used by the end-to-end test

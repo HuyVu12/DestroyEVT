@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { arsenal } from './arsenal.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const cloth = (name, repeat, color) => {
@@ -225,7 +226,9 @@ function hammer() {
   return { group: g, muzzle: new THREE.Vector3(0, 0.6, -0.1), action: swing };
 }
 
-const MODELS = { hammer, pistol, rifle, shotgun, bazooka, grenade };
+const leather = Object.assign(std(0x6b4a34, 0.6), { normalMap: cloth('room/wall_nor.webp', [2, 2]) });
+export const { models, chargeModel, clock } = arsenal({ add, box, tube, hand, under: UNDER, metals: { gunmetal, blued, steel, polymer, walnut, olive, brass, leather } });
+const MODELS = { hammer, pistol, rifle, shotgun, bazooka, grenade, ...models };
 
 /** Fetch the scans, then build every first-person weapon. */
 export async function loadWeapons() {

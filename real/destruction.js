@@ -21,6 +21,7 @@ const BIG = 0x00010007, SMALL = 0x00020001, PLAYER = 0x00040009, FENCE = 0x00080
 const GRAVITY = 9.81;
 export const EYE = 0.75; // eye height above the centre of the player capsule
 const STEP = 1 / 60;
+const FROST = new THREE.Color(1.25, 1.7, 2.1); // brighter than white: rime on a dark surface
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** World-scale box projection so textures keep the same grain on every part. */
@@ -414,6 +415,12 @@ export class World {
     piece.face = (x * y + y * z + z * x) / 3;
   }
 
+  /** Energy that runs a crack through it; frost makes anything as brittle as pottery. */
+  crack(piece) {
+    const { tough } = MATERIALS[piece.mat];
+    return crackEnergy(piece.frozen ? Math.min(tough, 900) : tough, piece.section);
+  }
+
   /** Nobody counts the splinters of a window sixty metres away. */
   nearness(at) {
     if (!this.player) return 1;
@@ -429,7 +436,7 @@ export class World {
     if (piece.gen >= 3 || size < 0.07 * (piece.gen + 1) || (gfx.name === 'low' && piece.gen >= 2)) return false;
     this.detach(piece);
     this.wrecked(piece);
-    const crack = crackEnergy(def.tough, piece.section);
+    const crack = this.crack(piece);
     const want = shardCount(E, crack, Math.max(2, Math.round(def.pieces * (piece.solid ? 2 : 1) * (piece.gen ? 0.5 : 1) * gfx.shards * this.nearness(at))));
     const pos = new THREE.Vector3().copy(piece.body.translation());
     const quat = new THREE.Quaternion().copy(piece.body.rotation());
@@ -487,7 +494,7 @@ export class World {
         mass: (piece.mass * span(solid)) / bulk, colliders: [],
       };
       if (!this.launch(shard, piece, offset, velocity, burst)) { geo.dispose(); continue; }
-      const slot = this.shardInstance(piece.mat, def, geo, piece.part.tint);
+      const slot = this.shardInstance(piece.mat, def, geo, piece.frozen ? FROST : piece.part.tint);
       if (slot) {
         shard.slot = slot;
         shard.batch = slot.pool.mesh;
@@ -521,7 +528,7 @@ export class World {
       if (!this.launch(shard, piece, offset, velocity, burst)) { geometry.dispose(); continue; }
       const open = look.lathe && !look.closed; // a torn shell shows its inside
       if (open && !def.both) def.both = Object.assign(def.material.clone(), { side: THREE.DoubleSide });
-      const slot = this.shardInstance(piece.mat, def, geometry, piece.part.tint, open ? def.both : def.material);
+      const slot = this.shardInstance(piece.mat, def, geometry, piece.frozen ? FROST : piece.part.tint, open ? def.both : def.material);
       if (slot) {
         Object.assign(shard, { slot, batch: slot.pool.mesh, id: slot.instance });
         shard.batch.setMatrixAt(shard.id, new THREE.Matrix4().compose(shard.pos, quat, one));
@@ -544,6 +551,7 @@ export class World {
   /** Give a new shard its body and the motion it inherits. */
   launch(shard, parent, offset, velocity, burst) {
     const p = shard.pos;
+    shard.frozen = parent.frozen;
     shard.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(shard.quat).setLinearDamping(0.05).setAngularDamping(0.3));
     if (!this.addCollider(shard)) { this.world.removeRigidBody(shard.body); return false; }
     const w = parent.body.angvel(), v = parent.body.linvel();
@@ -627,10 +635,10 @@ export class World {
    * A blow with energy E (J) and momentum p (kg m/s); `d` is the calibre when it is a bullet.
    * Returns the energy that flies on out of the other side.
    */
-  hit(piece, at, dir, { E, p, d }) {
+  hit(piece, at, dir, { E, p, d, slow }) {
     if (piece.gone) return E;
     if (piece.barrel) this.breakUp(piece.barrel);
-    const def = MATERIALS[piece.mat], brittle = def.tough < 1000;
+    const def = MATERIALS[piece.mat], brittle = piece.frozen || def.tough < 1000;
     this.measure(piece);
     let absorbed = E, left = 0;
     if (d) {
@@ -639,12 +647,13 @@ export class World {
     }
     // cracks add up; in tough material a bullet spends most of its energy on its own small hole
     piece.damage = (piece.damage || 0) + absorbed * (d && !brittle ? 0.1 : 1);
-    const crack = crackEnergy(def.tough, piece.section);
+    const crack = this.crack(piece);
     const push = dir.clone().multiplyScalar(Math.min(9, p / piece.mass));
     if (piece.damage >= crack && this.fracture(piece, at, push, piece.damage)) {
       this.fx.sound(def.sound, at, true);
       return left;
     }
+    if (slow) return left; // a saw or a beam eats its way in, it does not knock
     this.fx.sound(def.sound, at, false);
     if (piece.standing) {
       // furniture only has to overcome friction, everything built in has to be torn off
@@ -724,8 +733,9 @@ export class World {
       const centre = piece.standing ? piece.pos : new THREE.Vector3().copy(piece.body.translation());
       const away = centre.clone().sub(at).normalize();
       const p = impulse * piece.face, speed = Math.min(22, p / piece.mass);
-      if (pressure > def.burst) {
-        const E = crackEnergy(def.tough, piece.section) * Math.min(30, pressure / def.burst);
+      const burst = piece.frozen ? Math.min(60, def.burst) : def.burst;
+      if (pressure > burst) {
+        const E = this.crack(piece) * Math.min(30, pressure / burst);
         this.queue.push({ piece, at: spot, velocity: away.clone().multiplyScalar(speed), E });
       } else if (!piece.standing || (piece.part.free ? speed > 0.25 : impulse > def.bond)) {
         if (piece.standing) this.detach(piece);
@@ -749,6 +759,113 @@ export class World {
       }
       if (heard++ < 3) this.fx.sound(def.sound, at, true);
     }
+  }
+
+  // ---------- what spells do ----------
+  /** Loose pieces within reach, woken; `most` keeps a crowded spot affordable. */
+  loose(at, reach, most = 220) {
+    const list = [];
+    for (const set of [this.moving, this.resting])
+      for (const p of set) {
+        if (list.length >= most) break;
+        if (p !== this.held && p.pos.distanceToSquared(at) < reach * reach) list.push(p);
+      }
+    for (const p of list) { this.wake(p); this.measure(p); p.born = this.time; p.limit = 40; p.calm = 0; }
+    return list;
+  }
+
+  /** Give a loose piece a share `k` of the way to velocity `v`; what is heavy follows slower. */
+  drag(piece, v, k) {
+    const now = piece.body.linvel(), s = k / (1 + piece.mass / 900);
+    piece.body.setLinvel({ x: now.x + (v.x - now.x) * s, y: now.y + (v.y - now.y) * s, z: now.z + (v.z - now.z) * s }, true);
+  }
+
+  /** Every part and loose piece whose collider touches the ball. */
+  within(at, reach) {
+    const found = new Set();
+    this.world.intersectionsWithShape(at, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Ball(reach), (c) => {
+      const p = this.byCollider.get(c.handle);
+      if (p && !p.gone) found.add(p);
+      return true;
+    });
+    return found;
+  }
+
+  /** The nearest sleeper within reach wakes; true if one did, so the caller leaves the rest for the next frame. */
+  stir(at, reach) {
+    for (const o of this.sleepers.values()) if (o.box.distanceToPoint(at) < reach) { this.rouse(o); return true; }
+    return false;
+  }
+
+  /**
+   * Rip up to `most` standing parts that hold less than `grip` (N s/m2) out of their place, near ones first:
+   * light ones whole, heavy ones in pieces. `way(piece)` is the velocity they leave with.
+   */
+  tear(at, reach, most, grip, way) {
+    if (this.queue.length > 10 || this.stir(at, reach * 0.6)) return;
+    const list = [];
+    for (const piece of this.within(at, reach)) {
+      if (piece.barrel) { this.breakUp(piece.barrel); return; }
+      if (piece.standing && !piece.ice && (piece.part.free || MATERIALS[piece.mat].bond < grip)) list.push([piece.pos.distanceTo(at) * rand(0.8, 1.2), piece]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [, piece] of list.slice(0, most)) {
+      this.measure(piece);
+      const v = way(piece);
+      if (piece.mass < 40 || piece.part.free) {
+        this.detach(piece);
+        piece.body.setLinvel(v, true);
+        piece.limit = 40;
+      } else this.queue.push({ piece, at: piece.pos.clone(), velocity: v, E: this.crack(piece) * 5 });
+    }
+  }
+
+  /** A wall of air: throws what is loose, tears off what holds less than the impulse (N s/m2), bursts glass. */
+  gust(from, dir, reach, spread, impulse) {
+    this.stir(from.clone().addScaledVector(dir, reach * 0.3), reach * 0.35);
+    const list = [];
+    for (const piece of this.within(from, reach)) {
+      const to = piece.pos.clone().sub(from), d = Math.max(0.5, to.length());
+      if (to.divideScalar(d).dot(dir) > spread || d < 1.2) list.push([d, piece, to]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [d, piece, to] of list.slice(0, 160)) {
+      if (piece.gone || piece.ice) continue;
+      if (piece.barrel) { this.breakUp(piece.barrel); continue; }
+      this.measure(piece);
+      const def = MATERIALS[piece.mat], push = impulse * (1 - d / reach) ** 0.7, way = to.addScaledVector(dir, 0.8).setY(to.y + 0.25).normalize();
+      const speed = Math.min(20, (push * piece.face) / piece.mass);
+      if (piece.standing && def.burst < 130) this.queue.push({ piece, at: piece.pos.clone(), velocity: way.multiplyScalar(speed * 0.6), E: this.crack(piece) * 12 });
+      else if (!piece.standing || piece.part.free || push > def.bond) {
+        if (piece.standing) this.detach(piece);
+        this.shove(piece, piece.pos.clone(), way, speed * piece.mass);
+      }
+    }
+  }
+
+  /** Cover with rime: anything frozen shatters. */
+  chill(at, reach) {
+    if (this.stir(at, reach * 0.5)) return;
+    for (const piece of this.within(at, reach)) {
+      if (piece.frozen) continue;
+      piece.frozen = true;
+      if (piece.batch) piece.batch.setColorAt(piece.id, FROST);
+    }
+  }
+
+  /** Spikes of ice stand up as real parts: they block, crack and shatter. Returns their pieces. */
+  raise(parts) {
+    const base = this.pieces.length;
+    this.install(parts, [], parts.map(() => true), {}, null);
+    const made = this.pieces.slice(base);
+    for (const p of made) p.ice = p.frozen = p.counted = true; // not part of the score
+    return made;
+  }
+  /** Take a standing part away without a trace. */
+  vanish(piece) {
+    if (piece.gone) return;
+    piece.standing = false;
+    this.dispose(piece);
   }
 
   /** A length of a tall structure that falls as one rigid body until it hits something. */
@@ -1071,11 +1188,13 @@ export class World {
       const E = 0.25 * piece.mass * impact * impact; // half of the lost kinetic energy goes into the piece
       if (piece.part.fuel && impact > 5) this.fx.fuel?.(piece.pos);
       if (E > 4000 && crushed++ < 3) this.crush(piece, impact);
-      if (E > crackEnergy(def.tough, piece.section)) this.queue.push({ piece, at: piece.pos.clone(), velocity: new THREE.Vector3(), E });
+      if (E > this.crack(piece)) this.queue.push({ piece, at: piece.pos.clone(), velocity: new THREE.Vector3(), E });
       else if (impact > 4) this.fx.dust(piece.pos, def, 1);
     }
-    // keep the body count bounded: oldest small debris goes first
-    let extra = this.moving.size + this.resting.size - gfx.bodies;
+    // keep the body count bounded: oldest small debris goes first. A machine that needs too long for a step carries less of it
+    this.load = this.load === undefined ? this.stepCost : this.load * 0.9 + this.stepCost * 0.1;
+    this.room = THREE.MathUtils.clamp((this.room ?? 1) + (this.load > 6 ? -0.02 : 0.004), 0.35, 1);
+    let extra = this.moving.size + this.resting.size - gfx.bodies * this.room;
     for (const set of [this.resting, this.moving])
       for (const piece of set) {
         if (extra <= 0) break;

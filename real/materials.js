@@ -66,6 +66,10 @@ export const MATERIALS = {
     { cut: 'radial', rho: 2500, tough: 40, hard: 60, burst: 8, bond: 60, pieces: 12, sound: 'glass', dust: 0xeef0ee,
       shardMaterial: std(0xcdeeff, 0.02, 0.5, { transparent: true, opacity: 0.55, envMapIntensity: 2, side: THREE.DoubleSide }) },
   ),
+  ice: def(
+    std(0x74bfe6, 0.09, 0, { transparent: true, opacity: 0.8, envMapIntensity: 1.25, emissive: 0x0f4f7c, emissiveIntensity: 0.6, flatShading: true }),
+    { cut: 'radial', rho: 900, tough: 150, hard: 20, burst: 30, bond: 4000, pieces: 9, sound: 'glass', dust: 0xe4f6ff, jitter: 0.06 },
+  ),
   screen: def(std(0x222222, 0.1, 0.2, { emissive: 0xffffff, emissiveMap: screenMap, emissiveIntensity: 0.9 }), {
     cut: 'radial', rho: 1500, tough: 400, hard: 60, burst: 25, bond: 150, pieces: 6, sound: 'glass', dust: 0xc8cac8,
     shardMaterial: std(0x0c1018, 0.08, 0.6, { side: THREE.DoubleSide }), jitter: 0.001,
