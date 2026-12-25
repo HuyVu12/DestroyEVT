@@ -13,7 +13,9 @@ RUN = """async () => {
     const at = W.pieces.find((p) => p.owner === shops);
     if (k) { W.explode(at.pos.clone(), 3); await step(60); }
     await step(1200);
-    if (!k && W.pieces.length !== before) throw new Error('ice left behind: ' + (W.pieces.length - before));
+    // melted ice keeps its place in the list if something (a tree) woke after it: only ice still there counts
+    const left = W.pieces.slice(before).filter((p) => p.ice && !p.gone).length;
+    if (!k && left) throw new Error('ice left behind: ' + left);
   }
   return { ice: W.pieces.filter((p) => p.ice && !p.gone).length, broken: W.broken, meshes: W.group.children.length - children };
 }"""
