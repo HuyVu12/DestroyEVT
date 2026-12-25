@@ -699,6 +699,7 @@ function updateTools(dt, trigger) {
     if (lit !== c.lit) { c.lit = lit; led.material.color.set(lit ? 0xff2010 : 0x300000).multiplyScalar(lit ? 8 : 1); if (lit) sweep(1900, 1880, 0.07, 0.12 * Math.min(1, 6 / Math.max(3, camera.position.distanceTo(c.m.position))), 'square'); }
     if (c.fuse <= 0) {
       scene.remove(c.m);
+      led.material.dispose();
       charges.splice(i, 1);
       explode(c.m.position.clone(), ARMS.charge.tnt);
     }
@@ -815,7 +816,7 @@ async function load(name) {
   }
   if ((name === 'city' || name === 'car') && !city) {
     $('loading').hidden = false;
-    $('loading').textContent = 'Đang dựng thành phố...';
+    $('loading').textContent = name === 'car' ? 'Đang lấy xe ra bãi...' : 'Đang dựng thành phố...';
     try {
       const { loadCity } = await import('./city.js');
       const made = await loadCity(renderer, scene, camera);
@@ -829,7 +830,7 @@ async function load(name) {
       city = made;
     } catch (e) {
       console.error(e);
-      $('loading').textContent = 'Không tải được thành phố. Kiểm tra mạng rồi tải lại trang.';
+      $('loading').textContent = 'Không tải được màn này. Kiểm tra mạng rồi tải lại trang.';
       if (world) dress(targetName === 'room');
       return;
     }
@@ -850,6 +851,8 @@ async function load(name) {
   player.spawn(world, model.spawn);
   decals.splice(0).forEach((x) => scene.remove(x.d));
   magic.clear();
+  for (const p of sprites) p.s.visible = false; // smoke of the old place
+  chips.splice(0).forEach((c) => scene.remove(c.m));
   [...shots.splice(0), ...grenades.splice(0), ...charges.splice(0)].forEach((x) => scene.remove(x.m));
   const e = model.shadow;
   sun.target.position.set(0, name === 'room' ? 1.2 : following ? 0 : e * 0.4, 0);

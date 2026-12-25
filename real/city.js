@@ -9,6 +9,7 @@ import { partGeometry, stockGeometry, standingShape } from './destruction.js';
 import { structure, kit, MODELS } from './models.js';
 import { rocketMaterials } from './rocketlook.js';
 import { turner, DRUM, CONE } from './rocket.js';
+import { growWood } from './tree.js';
 import { tyreMaterial, wheelOf, wrapTyres, flakes, printMaterial, PLATE, sticker } from './carlook.js';
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
@@ -175,9 +176,15 @@ async function build(renderer, scene, camera) {
     const node = prop('jacaranda_tree'), wood = node.clone(), leaves = node.clone(), T = 0.5, prune = 2.3; // streets keep their trees clear of people's heads
     const root = new THREE.Vector3(0.15, -0.02, -0.55); // where the trunk leaves the ground, in the file
     const only = (o, test) => { const drop = []; o.traverse((m) => m.isMesh && !test(m.material.name) && drop.push(m)); drop.forEach((m) => m.removeFromParent()); o.scale.multiplyScalar(T); o.position.sub(root).multiplyScalar(T); return o; };
-    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25, prune, hulls: [1.5, 2] }, same);
     const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true, prune, hulls: [3, 2] }, same);
-    kind('tree', [trunk, crown], {}, { coarse: (f) => (/leaves/.test(f.material.name) ? sparser(f.geometry, 3) : simpler(f.geometry, 0.12)) });
+    // the wood of the scan was thinned out to loose splinters: grow new wood into its crown, with the bark of the scan
+    let bark;
+    wood.traverse((o) => { if (/branches/.test(o.material?.name)) bark = o.material; });
+    const green = new THREE.BufferGeometry(), { data } = crown.solid, spots = new Float32Array((data.length / STRIDE) * 3);
+    for (let i = 0; i < data.length / STRIDE; i++) for (let a = 0; a < 3; a++) spots[i * 3 + a] = data[i * STRIDE + a] + crown.p[a];
+    green.setAttribute('position', new THREE.BufferAttribute(spots, 3));
+    const trunk = scan(new THREE.Group().add(new THREE.Mesh(growWood(green), bark)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25, hulls: [1.5, 2] }, same);
+    kind('tree', [trunk, crown], {}, { coarse: (f) => (/leaves/.test(f.material.name) ? sparser(f.geometry, 3) : simpler(f.geometry, 0.07)) });
     kinds.tree.box = new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, 3, 0.35)); // walk and shoot under the crown
   }
   {
@@ -211,7 +218,7 @@ async function build(renderer, scene, camera) {
       for (const t of [-15, 0, 15]) put('lamp', X + t, Z + s * e, s > 0 ? 0 : 2);
       for (const t of [-8, 8]) put('tree', X + t + random(), Z + s * (e - 0.3), any([0, 1, 2, 3]));
       put('hydrant', X + s * 12, Z + s * e, any([0, 1, 2, 3])); put('bin', X - s * 5, Z + s * (e - 0.1), 0); put('cabinet', X + s * 4, Z + s * (e - 0.1), s > 0 ? 0 : 2);
-      put('bench', X - s * 11, Z + s * (e - 0.4), s > 0 ? 0 : 2);
+      put('bench', X - s * 11.8, Z + s * (e - 0.4), s > 0 ? 0 : 2);
       put('tree', X + s * (e - 0.3), Z + 6 * s, any([0, 1, 2, 3]));
     }
   }

@@ -42,8 +42,19 @@ with sync_playwright() as p:
     pg.wait_for_function("window.game && window.game.world", timeout=60000)
     pg.wait_for_timeout(2500)
     broken = "window.game.world.broken"
+    def go(target):
+        """Give the mouse back, choose a level in the menu, take the mouse again with a hammer that reaches nothing from there."""
+        pg.evaluate("document.exitPointerLock()")
+        pg.wait_for_function("!document.body.classList.contains('playing')")
+        pg.evaluate("window.before = game.world")
+        pg.click(f"[data-target={target}]")
+        pg.wait_for_function("game.world !== window.before", timeout=60000)
+        pg.keyboard.press("1")
+        pg.wait_for_timeout(600)
+        pg.mouse.click(640, 400)
+        pg.wait_for_timeout(300)
     for t in ["computer", "house", "car", "rocket"]:
-        pg.click(f"[data-target={t}]")
+        go(t)
         pg.keyboard.press("1")
         pg.mouse.move(640, 400)
         pg.wait_for_timeout(1500)
@@ -64,7 +75,7 @@ with sync_playwright() as p:
         pg.screenshot(path=f"{out}/r-{t}-after.png")
         print(t, "idle", assert_idle, "hammer", h, "bazooka", pg.evaluate(broken), "of", pg.evaluate("window.game.world.total"))
     for key, name in zip("2346", ["pistol", "rifle", "shotgun", "grenade"]):
-        pg.click("[data-target=house]")
+        go("house")
         pg.keyboard.press(key)
         pg.mouse.move(560, 420)
         pg.wait_for_timeout(700)

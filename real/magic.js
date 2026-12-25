@@ -153,7 +153,15 @@ export function createMagic(on) {
   }
   /** Free height above a spot. Outside it is the sky, whatever roof stands in between: that will not last. */
   const headroom = (at) => !on.indoors() ? 60 : on.world().raycast(at.clone().addScaledVector(UP, 0.4), UP.clone(), true)?.distance ?? 60;
-  const floorBelow = (at, up = 0.5) => { const hit = on.world().raycast(at.clone().addScaledVector(UP, up), V(0, -1, 0), true); return hit ? hit.point : at.clone().setY(0); };
+  const floorBelow = (at, up = 0.5) => {
+    const from = at.clone().addScaledVector(UP, up);
+    for (let i = 0; i < 60 && from.y > 0; i++, from.y -= 0.2) {
+      const hit = on.world().raycast(from.clone(), V(0, -1, 0), true);
+      if (!hit) break;
+      if (hit.distance > 1e-3) return hit.point; // otherwise it started inside something: go down through it
+    }
+    return at.clone().setY(0);
+  };
   /** Ground in front of the spot that was aimed at: at the foot of a wall, not on the roof above it. */
   const below = (to, normal) => (normal.y > 0.5 ? to.clone() : floorBelow(to.clone().addScaledVector(normal, 0.35), 0.05));
   /** Reuse of the same spell: the shapes of the big ones exist once. */
@@ -375,7 +383,7 @@ export function createMagic(on) {
         return t < 19 && made.some((p) => p.standing);
       }, end() {
         if (mist.userData.token === made) mist.visible = false;
-        if (on.world() === world) for (const p of made) if (p.standing) world.vanish(p);
+        if (on.world() === world) world.vanish(made);
       } });
       mist.userData.token = made;
     },

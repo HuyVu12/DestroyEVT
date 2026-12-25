@@ -875,16 +875,18 @@ export class World {
   /** Spikes of ice stand up as real parts: they block, crack and shatter. Returns their pieces. */
   raise(parts) {
     const base = this.pieces.length;
-    this.install(parts, [], parts.map(() => true), {}, null);
+    this.install(parts, parts.map(() => []), parts.map(() => true), {}, null); // lists stay in step: whatever wakes later counts on from here
     const made = this.pieces.slice(base);
     for (const p of made) p.ice = p.frozen = p.counted = true; // not part of the score
     return made;
   }
-  /** Take a standing part away without a trace. */
-  vanish(piece) {
-    if (piece.gone) return;
-    piece.standing = false;
-    this.dispose(piece);
+  /** Take raised parts away without a trace, with everything they were drawn with. */
+  vanish(made) {
+    for (const p of made) if (!p.gone) { p.standing = false; this.dispose(p); }
+    for (const batch of new Set(made.map((p) => p.batch))) { this.group.remove(batch); batch.dispose(); }
+    // nothing came after them: forget them altogether. Otherwise their places stay, since others are numbered after them
+    const base = made[0].index;
+    if (this.pieces.length === base + made.length) for (const list of [this.pieces, this.parts, this.links, this.grounded]) list.length = base;
   }
 
   /** A length of a tall structure that falls as one rigid body until it hits something. */

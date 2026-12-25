@@ -271,7 +271,15 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
     return { group: g, muzzle: V(0, 0.08, -0.12), action: block };
   }
   /** Three blocks of plastic explosive, tape, detonator and a clock that shows `n` seconds. */
+  let block;
   function chargeModel() {
+    block ??= buildCharge();
+    const g = block.clone(), [face, led] = ['face', 'led'].map((n) => g.getObjectByName(n));
+    led.material = led.material.clone(); // blinks on its own; all the rest is shared
+    g.userData = { face, led };
+    return g;
+  }
+  function buildCharge() {
     const g = new THREE.Group(), putty = new THREE.MeshStandardMaterial({ color: 0xb9ad86, roughness: 0.75 }), tape = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.35 });
     for (let i = -1; i <= 1; i++) box(g, putty, i * 0.056, 0, 0, 0.054, 0.045, 0.2);
     for (const z of [-0.055, 0.055]) box(g, tape, 0, 0, z, 0.172, 0.049, 0.024);
@@ -282,7 +290,7 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
       const path = new THREE.CatmullRomCurve3([V(x, 0.045, -0.03), V(x * 1.4, 0.075, -0.06), V(x * 2.4, 0.05, -0.09), V(x * 2.6, 0.018, -0.092)]);
       add(g, new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }), new THREE.TubeGeometry(path, 12, 0.0028, 6), 0, 0, 0);
     }
-    g.userData = { face, led };
+    face.name = 'face'; led.name = 'led';
     return g;
   }
   const clocks = {};
@@ -314,7 +322,7 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
     for (const y of [0.04, -0.055]) box(g, polymer, 0, y, 0.28, 0.034, 0.032, 0.14);
     box(g, polymer, 0, -0.008, 0.345, 0.034, 0.12, 0.034);
     // bar and chain
-    const shape = new THREE.Shape(), L = 0.52, R = 0.04;
+    const shape = new THREE.Shape(), L = 0.6, R = 0.045;
     shape.moveTo(0, -R); shape.lineTo(L, -R * 0.9); shape.absarc(L, 0, R * 0.9, -Math.PI / 2, Math.PI / 2, false); shape.lineTo(0, R); shape.closePath();
     const plate = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: false }).translate(0, 0, -0.003).rotateY(Math.PI / 2), steel);
     bar.add(plate);
@@ -337,13 +345,13 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
     lay();
     teeth.frustumCulled = cutters.frustumCulled = false;
     hand(g, 0, 0.04, 0.29, { r: 0.018, turn: [1.45, 0, 0], trigger: true, arm: [0.25, -0.25, 1] });
-    hand(g, -0.02, 0.133, 0.02, { r: 0.014, left: true, turn: new THREE.Matrix4().makeBasis(V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)).premultiply(new THREE.Matrix4().makeRotationY(-0.6)), arm: [-0.9, -0.55, 0.65] });
+    hand(g, -0.02, 0.133, 0.02, { r: 0.014, left: true, turn: new THREE.Matrix4().makeBasis(V(0, -1, 0), V(1, 0, 0), V(0, 0, 1)).premultiply(new THREE.Matrix4().makeRotationY(-0.6)), arm: [-0.55, -0.95, 0.5] });
     return {
-      group: g, muzzle: V(0.045, 0, -0.55), action: bar, exhaust: V(0.09, 0.05, 0.08),
+      group: g, muzzle: V(0.045, 0, -0.63), action: bar, exhaust: V(0.09, 0.05, 0.08),
       update(dt, t, since, power) {
         const shake = 0.0012 + power * 0.0022;
         g.position.x += (Math.random() - 0.5) * shake; g.position.y += (Math.random() - 0.5) * shake;
-        g.rotation.x += 0.3 - power * 0.16; g.rotation.y += 0.1; g.position.z -= power * 0.1; // carried nose up, lowered into the cut
+        g.rotation.x += 0.42 - power * 0.12; g.rotation.y += 0.42; g.position.z -= power * 0.1; // carried nose up, lowered into the cut
         if (power > 0.02) { run += power * dt * 11; lay(); }
       },
     };
