@@ -193,105 +193,6 @@ function house() {
   return { parts, scale: 1, spawn: { x: 4.5, z: 9.5, aimY: 1.8 }, shadow: 10, supports: { walls: { x: 0, z: 0, reach: 5, safety: 3 } } };
 }
 
-function car() {
-  const { parts, box, cyl, slab } = kit();
-  // chassis rails and floor
-  for (const z of [-0.6, 0.6]) box('steelDark', 0, 0.36, z, 3.9, 0.12, 0.12);
-  for (const x of [-1.7, -0.6, 0.55, 1.7]) box('steelDark', x, 0.36, 0, 0.12, 0.1, 1.08);
-  for (let i = 0; i < 3; i++) box('paintRed', -0.75 + i * 0.7, 0.44, 0, 0.695, 0.04, 1.6);
-  // axles and wheels
-  for (const x of [-1.35, 1.35]) {
-    cyl('steelDark', x, 0.36, 0, 0.05, 1.55, 'z', 10);
-    for (const s of [-1, 1]) {
-      const z = s * 0.84;
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        box('rubber', x + Math.cos(a) * 0.31, 0.36 + Math.sin(a) * 0.31, z, 0.1, 0.19, 0.22, { r: [0, 0, a], round: 0.04 });
-      }
-      cyl('alu', x, 0.36, z, 0.258, 0.14, 'z', 20);
-      cyl('steelDark', x, 0.36, z + s * 0.08, 0.17, 0.03, 'z', 20);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        box('alu', x + Math.cos(a) * 0.1, 0.36 + Math.sin(a) * 0.1, z + s * 0.1, 0.19, 0.05, 0.03, { r: [0, 0, a] });
-      }
-      cyl('chrome', x, 0.36, z + s * 0.12, 0.05, 0.04, 'z', 12);
-    }
-  }
-  const sides = (fn) => [-1, 1].forEach(fn);
-  // body sides: fenders, doors, sills
-  sides((s) => {
-    const z0 = s * 0.74, z1 = s * 0.82;
-    box('paintRed', 0, 0.44, s * 0.78, 1.95, 0.1, 0.09);
-    for (const x of [-0.49, 0.49]) {
-      box('paintRed', x, 0.72, s * 0.78, 0.965, 0.46, 0.06, { dent: true });
-      box('chrome', x + 0.3, 0.86, s * 0.825, 0.13, 0.03, 0.03);
-    }
-    slab('paintRed', [[0.98, 0.7], [1.0, 0.95], [1.3, 0.92], [1.3, 0.76]], z0, z1);
-    slab('paintRed', [[1.3, 0.76], [1.3, 0.92], [1.72, 0.88], [1.72, 0.72]], z0, z1);
-    slab('paintRed', [[1.72, 0.4], [1.72, 0.88], [2.08, 0.8], [2.08, 0.44]], z0, z1);
-    slab('paintRed', [[0.98, 0.4], [0.98, 0.7], [1.06, 0.52], [1.02, 0.4]], z0, z1);
-    slab('paintRed', [[-1.3, 0.76], [-1.3, 0.95], [-0.98, 0.95], [-0.98, 0.7]], z0, z1);
-    slab('paintRed', [[-1.72, 0.72], [-1.72, 0.95], [-1.3, 0.95], [-1.3, 0.76]], z0, z1);
-    slab('paintRed', [[-2.08, 0.44], [-2.08, 0.92], [-1.72, 0.95], [-1.72, 0.4]], z0, z1);
-    slab('paintRed', [[-0.98, 0.4], [-0.98, 0.7], [-1.06, 0.52], [-1.02, 0.4]], z0, z1);
-    // pillars and side glass
-    slab('paintRed', [[0.95, 0.95], [1.03, 0.95], [0.62, 1.45], [0.55, 1.45]], s * 0.72, s * 0.79);
-    box('paintRed', 0, 1.2, s * 0.755, 0.08, 0.5, 0.07);
-    slab('paintRed', [[-1.3, 0.95], [-1.05, 0.95], [-0.75, 1.45], [-0.88, 1.45]], s * 0.72, s * 0.79);
-    slab('glass', [[0.04, 0.95], [0.95, 0.95], [0.55, 1.45], [0.04, 1.45]], s * 0.745, s * 0.765);
-    slab('glass', [[-1.05, 0.95], [-0.04, 0.95], [-0.04, 1.45], [-0.75, 1.45]], s * 0.745, s * 0.765);
-    box('steelDark', 0.93, 0.98, s * 0.85, 0.06, 0.04, 0.14);
-    box('paintRed', 0.93, 1.02, s * 0.95, 0.09, 0.11, 0.17);
-  });
-  // roof, windshields, hood, trunk
-  for (let i = 0; i < 3; i++) box('paintRed', -0.63 + i * 0.49, 1.475, 0, 0.485, 0.05, 1.57, { dent: true });
-  for (const s of [-1, 1]) {
-    slab('glass', [[1.0, 0.95], [1.025, 0.96], [0.61, 1.45], [0.585, 1.44]], s < 0 ? -0.72 : 0.005, s < 0 ? -0.005 : 0.72);
-    slab('glass', [[-1.2, 0.95], [-1.175, 0.94], [-0.79, 1.44], [-0.815, 1.45]], s < 0 ? -0.72 : 0.005, s < 0 ? -0.005 : 0.72);
-    slab('paintRed', [[1.0, 0.91], [1.03, 0.96], [2.06, 0.82], [2.06, 0.77]], s < 0 ? -0.76 : 0.004, s < 0 ? -0.004 : 0.76, { dent: true });
-    box('paintRed', -1.65, 0.945, s * 0.37, 0.82, 0.045, 0.735, { dent: true });
-  }
-  // bumpers, grille, lights, plates
-  box('steelDark', 2.14, 0.52, 0, 0.13, 0.22, 1.66, { round: 0.05 });
-  box('steelDark', -2.14, 0.52, 0, 0.13, 0.22, 1.66, { round: 0.05 });
-  for (let i = 0; i < 4; i++) box('chrome', 2.09, 0.655 + i * 0.036, 0, 0.03, 0.02, 0.8);
-  box('blackPlastic', 2.06, 0.71, 0, 0.04, 0.17, 0.86);
-  for (const s of [-1, 1]) {
-    box('headlight', 2.09, 0.71, s * 0.6, 0.05, 0.13, 0.27);
-    box('tailLight', -2.09, 0.79, s * 0.6, 0.05, 0.14, 0.3);
-    box('paintRed', 2.05, 0.71, s * 0.45, 0.06, 0.17, 0.04);
-  }
-  box('paintRed', -2.06, 0.76, 0, 0.05, 0.36, 0.9);
-  box('white', -2.215, 0.52, 0, 0.02, 0.12, 0.45);
-  // engine
-  box('steelDark', 1.45, 0.55, 0, 0.5, 0.28, 0.46);
-  for (let i = 0; i < 4; i++) {
-    cyl('alu', 1.28 + i * 0.115, 0.72, 0, 0.05, 0.09, 'y', 10);
-    cyl('steel', 1.28 + i * 0.115, 0.7, 0.3, 0.025, 0.18, 'z', 8);
-  }
-  box('blackPlastic', 1.45, 0.79, 0, 0.46, 0.05, 0.2);
-  box('alu', 1.85, 0.6, 0, 0.07, 0.36, 0.7);
-  box('blackPlastic', 1.2, 0.6, -0.5, 0.25, 0.22, 0.18);
-  box('steelDark', 1.2, 0.45, -0.5, 0.3, 0.08, 0.3);
-  // interior
-  for (const x of [0.15, -0.8])
-    for (const z of [-0.38, 0.38]) {
-      box('steelDark', x, 0.5, z, 0.35, 0.08, 0.35);
-      box('leather', x, 0.59, z, 0.48, 0.11, 0.52, { round: 0.05 });
-      box('leather', x - 0.24, 0.92, z, 0.12, 0.6, 0.5, { r: [0, 0, 0.14], round: 0.05 });
-      box('leather', x - 0.3, 1.29, z, 0.09, 0.16, 0.24, { round: 0.04 });
-    }
-  box('blackPlastic', 0.88, 0.86, 0, 0.24, 0.2, 1.48);
-  box('blackPlastic', 0.88, 0.61, 0, 0.15, 0.3, 0.2);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    box('leather', 0.72, 0.96 + Math.sin(a) * 0.15, 0.38 + Math.cos(a) * 0.15, 0.035, 0.035, 0.085, { r: [-a + Math.PI / 2, 0, 0] });
-  }
-  box('steel', 0.73, 0.96, 0.38, 0.04, 0.03, 0.3);
-  cyl('steel', 0.81, 0.93, 0.38, 0.022, 0.18, 'x', 8);
-  return { parts, scale: 1.05, spawn: { x: 3.2, z: 5.2, aimY: 0.8 }, shadow: 7 };
-}
-
 /** A 62 m launch vehicle at full size, with its tower and pad. */
 function rocket() {
   const { parts, box, cyl, hull } = kit();
@@ -401,7 +302,7 @@ function rocket() {
   };
 }
 
-export const MODELS = { computer, house, car, rocket };
+export const MODELS = { computer, house, rocket };
 
 /** Local corner points of a part, used for colliders, fracture and adjacency. */
 export function localPoints(part) {

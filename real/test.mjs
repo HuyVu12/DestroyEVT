@@ -1,8 +1,9 @@
 // node real/test.mjs
 import assert from 'node:assert/strict';
 import { MODELS, structure, floating, worldPoints, weakLevels } from './models.js';
+import { BUILDINGS } from './buildings.js';
 import { splitPoints } from './fracture.js';
-import { cutSolid, dentSolid, cells, volumeOf, extremePoints, INSIDE } from './meshcut.js';
+import { cutSolid, dentSolid, weld, cells, volumeOf, extremePoints, INSIDE } from './meshcut.js';
 import { ARMS, energy, speedAfter, penetrate, blast, stressRatio } from './physics.js';
 
 // every model must be fully supported before the first hit
@@ -27,7 +28,6 @@ console.log('fracture ok');
 const height = (name) => Math.max(...MODELS[name]().parts.flatMap((p) => worldPoints(p).map((q) => q[1]))) * MODELS[name]().scale;
 assert.ok(height('rocket') > 58 && height('rocket') < 70, 'rocket ' + height('rocket'));
 assert.ok(height('house') > 4 && height('house') < 6, 'house ' + height('house'));
-assert.ok(height('car') > 1.4 && height('car') < 1.7, 'car ' + height('car'));
 
 // a tall structure survives losing a few supports, then leans towards the hole
 const { parts, supports } = MODELS.rocket();
@@ -47,6 +47,20 @@ assert.equal(weakLevels(home.parts, home.supports, (i) => !row.slice(0, 6).inclu
 assert.equal(weakLevels(home.parts, home.supports, (i) => !row.includes(i) || row.indexOf(i) > row.length * 0.7).length, 1);
 console.log('scale and collapse ok');
 
+// city buildings: nothing floats, one lost column is survived, losing a storey's columns is not
+for (const [name, build] of Object.entries(BUILDINGS)) {
+  const { parts, supports } = build(), { links, grounded } = structure(parts, 0.02);
+  const loose = floating(links, grounded, () => true);
+  assert.equal(loose.length, 0, `${name}: ${loose.length} floating, e.g. ${JSON.stringify(parts[loose[0]])}`);
+  assert.ok(parts.every((p) => worldPoints(p).every((q) => q.every(Number.isFinite))), name + ': bad numbers');
+  assert.deepEqual(weakLevels(parts, supports, () => true), [], name + ' stands');
+  const columns = parts.map((p, i) => i).filter((i) => parts[i].bear === 'c' && parts[i].band === 0);
+  for (const gone of columns) assert.deepEqual(weakLevels(parts, supports, (i) => i !== gone), [], name + ' survives one lost column');
+  assert.equal(weakLevels(parts, supports, (i) => !columns.slice(1).includes(i)).length, 1, name + ' falls on its last column');
+  assert.equal(floating(links, grounded, (i) => parts[i].band === undefined || parts[i].band > 0).length, 0, name + ': walls alone still touch');
+  console.log(name, parts.length, 'parts ok,', columns.length, 'columns');
+}
+
 // ---------- meshes ----------
 /** Closed box as a solid. */
 function boxSolid(w, h, d) {
@@ -65,6 +79,9 @@ assert.ok(Math.abs(volumeOf(torn[0]) + volumeOf(torn[1]) - 1) < 0.01, 'a torn cu
 assert.ok(volumeOf(dentSolid(whole, [0, 1, 0], [0, -1, 0], 0.3, 0.05)) < 1);
 assert.equal(extremePoints(whole).length, 8);
 assert.ok(cells(whole).length >= 8);
+const shape = weld(whole, 0.01);
+assert.ok(shape.vertices.length === 24 && shape.indices.length === 36, 'corners shared, no triangle lost');
+assert.ok(cells(whole, 0.7, 2).length <= 8);
 console.log('mesh cutting ok');
 
 // ---------- formulas against published figures ----------
