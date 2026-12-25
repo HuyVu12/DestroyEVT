@@ -25,6 +25,11 @@
   .playing #cross::before { opacity: 0; }
   #cross i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--c, #fff) calc(var(--p, 0) * 1turn), rgb(255 255 255 / .16) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); opacity: 0; }
   #cross.charging i { opacity: 1; }
+  #cross b { position: absolute; top: 27px; left: -4px; width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / .22); box-shadow: 0 0 3px #000; opacity: 0; }
+  #cross b:nth-of-type(1) { margin-left: -13px; } #cross b:nth-of-type(3) { margin-left: 13px; }
+  #cross.charging b { opacity: 1; }
+  #cross[data-stage="1"] b:nth-of-type(-n+1), #cross[data-stage="2"] b:nth-of-type(-n+2), #cross[data-stage="3"] b { background: var(--c); box-shadow: 0 0 8px var(--c); }
+  #cross[data-stage="3"] i { filter: drop-shadow(0 0 10px var(--c)) brightness(2); }
   #cross.full i { filter: drop-shadow(0 0 6px var(--c)) brightness(1.5); animation: pulse .24s ease-in-out infinite alternate; }
   @keyframes pulse { to { transform: scale(1.14); } }
   #hud { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; width: 168px; margin-left: -84px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000c; pointer-events: none; }
@@ -210,7 +215,7 @@
 </head>
 <body>
 <div id="loading"><b>Đập Cho Đã</b><i></i><span id="status" role="status">Đang tải căn phòng...</span></div>
-<div id="cross" aria-hidden="true"><i></i></div>
+<div id="cross" aria-hidden="true"><i></i><b></b><b></b><b></b></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
 <div id="hud" hidden><div id="score" aria-live="polite"></div><div id="meter"><div id="fill"></div></div></div>
 <button id="open-menu" data-open="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>

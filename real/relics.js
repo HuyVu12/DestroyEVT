@@ -603,13 +603,13 @@ export function makeRelics(on) {
     hover.y = Math.max(1.2, hover.y);
     if ((grab.due -= dt) <= 0) {
       grab.due = 0.11;
-      const reach = 1.1 + level * 1.6, most = Math.round(12 + level * 38);
+      const reach = 2 + level * 2.4, most = Math.round(45 + level * 110); // a whole armful of the street at the top stage
       if (held.size < most) {
-        world.tear(grab.at.clone(), reach, 3 + Math.round(level * 4), 2200 + 5000 * level, (p) => hover.clone().sub(p.pos).setLength(5));
-        for (const piece of world.loose(grab.at.clone(), reach + 0.4, 80)) {
+        world.tear(grab.at.clone(), reach, 8 + Math.round(level * 14), 2600 + 6000 * level, (p) => hover.clone().sub(p.pos).setLength(5));
+        for (const piece of world.loose(grab.at.clone(), reach + 0.4, 260)) {
           if (held.size >= most) break;
           if (held.has(piece) || piece.gone || !piece.body) continue;
-          const n = held.size, a = n * 2.4, r = 0.25 + Math.sqrt(n) * 0.17;
+          const n = held.size, a = n * 2.4, r = 0.3 + Math.sqrt(n) * 0.19;
           held.set(piece, V(Math.cos(a) * r, Math.sin(a * 0.7) * r * 0.6, Math.sin(a) * r));
           piece.body.setGravityScale(0, true);
         }

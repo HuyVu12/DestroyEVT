@@ -841,6 +841,7 @@ export class World {
 
   /** A wall of air: throws what is loose, tears off what holds less than the impulse (N s/m2), bursts glass. */
   gust(from, dir, reach, spread, impulse, most = 160) {
+    most = Math.min(most, gfx.bodies); // the strongest spells ask for more than a machine can carry
     this.stir(from.clone().addScaledVector(dir, reach * 0.3), reach * 0.35);
     const list = [];
     for (const piece of this.within(from, reach)) {

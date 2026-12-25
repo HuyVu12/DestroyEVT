@@ -715,17 +715,26 @@ const orb = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, blending: THR
 orb.visible = false;
 viewScene.add(orb);
 const cross = $('cross'), orbColor = new THREE.Color();
-let held = 0, brimming = false;
-const levelOf = (w) => THREE.MathUtils.clamp((held - 0.18) / w.charge, 0, 1);
+let held = 0, brimming = 0;
+// Three stages: full strength, then two more for whoever keeps holding. `level` 0..1 up to the first, then a step each.
+const STAGES = [[1, 1], [2, 1.35], [3.2, 1.7]]; // [times `charge` held, level reached]
+const levelOf = (w) => {
+  const t = Math.max(0, held - 0.18) / w.charge;
+  return t < 1 ? t : STAGES.findLast(([at]) => t >= at)[1];
+};
+const stageOf = (level) => STAGES.filter(([, l]) => level >= l).length;
 /** What the gathered power looks and sounds like, in the colour of what is in hand. */
 function gather(dt, w) {
-  const level = held > 0.18 ? levelOf(w) : 0, view = views[weapon];
+  const level = held > 0.18 ? levelOf(w) : 0, view = views[weapon], stage = stageOf(level);
   cross.classList.toggle('charging', level > 0);
   cross.classList.toggle('full', level >= 1);
+  cross.dataset.stage = stage;
   orb.visible = level > 0;
-  if (!level) return void (brimming = false);
+  if (!level) return void (brimming = 0);
   const hex = weapon === 'book' ? SPELLS[spell].color : view.tint.getHex();
-  cross.style.setProperty('--p', level);
+  // the ring fills once for each stage
+  const t = Math.max(0, held - 0.18) / w.charge, from = stage ? STAGES[stage - 1][0] : 0;
+  cross.style.setProperty('--p', stage >= STAGES.length ? 1 : (t - from) / (STAGES[stage][0] - from));
   cross.style.setProperty('--c', '#' + orbColor.set(hex).getHexString());
   view.group.updateMatrixWorld();
   orb.position.copy(view.group.localToWorld(view.muzzle.clone()));
@@ -739,10 +748,13 @@ function gather(dt, w) {
   if (level > 0.25) glow(muzzleWorld(), 14 * level, hex);
   trauma = Math.max(trauma, 0.16 * level);
   if (Math.random() < dt * (10 + 40 * level)) chip(muzzleWorld(), hex, 0.004 + 0.005 * level, 1 + level, 0.3, 5, -2);
-  if (level >= 1 && !brimming) {
-    brimming = true;
-    sweep(900, 1800, 0.25, 0.3, 'sine');
-    sweep(1350, 2700, 0.35, 0.18, 'triangle', 0.05);
+  if (stage > brimming) { // another stage reached: a higher chime, and the ground feels it
+    brimming = stage;
+    const up = 1 + (stage - 1) * 0.35;
+    sweep(900 * up, 1800 * up, 0.25, 0.3, 'sine');
+    sweep(1350 * up, 2700 * up, 0.35, 0.18, 'triangle', 0.05);
+    if (stage > 1) { play('boom', { vol: 0.25 * stage, rate: 2.2 - stage * 0.4, wet: 1 }); trauma = Math.max(trauma, 0.2 * stage); glow(muzzleWorld(), 40 * stage, hex); }
+    for (let i = 0; i < 10 * stage; i++) chip(muzzleWorld(), hex, 0.006, 2 + stage, 0.4, 6, 0);
   }
 }
 function released(level) {
@@ -756,7 +768,8 @@ function released(level) {
 /** Nothing gathered is left over: another weapon, another place, a panel on top. */
 function unwind() {
   held = 0;
-  orb.visible = brimming = false;
+  orb.visible = false;
+  brimming = 0;
   cross.classList.remove('charging', 'full');
 }
 
