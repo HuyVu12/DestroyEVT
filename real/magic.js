@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { play, rumble, sweep, loop } from './sound.js';
 import { TOUCH } from './gfx.js';
 import { newSpells } from './magic2.js';
+import { newSpells3 } from './magic3.js';
 import { holeMaterial, headMaterial, tailMaterial, domeMaterial, funnelMaterial, moteMaterial, bandMaterial, circleMaterial, circleTexture } from './spellshaders.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -29,6 +30,10 @@ export const SPELLS = [
   { id: 'volcano', name: 'Núi lửa', color: 0xff6a18, every: 2 },
   { id: 'nova', name: 'Siêu tân tinh', color: 0xfff0d0, every: 3 },
   { id: 'still', name: 'Ngưng đọng', color: 0x9fc4ff, every: 1.5 },
+  { id: 'golem', name: 'Khổng lồ đá', color: 0xb0a088, every: 4 },
+  { id: 'firenado', name: 'Lốc lửa', color: 0xff6a1c, every: 2.4 },
+  { id: 'acid', name: 'Mưa axit', color: 0x7dff3a, every: 2.4 },
+  { id: 'nuke', name: 'Bom nguyên tử', color: 0xfff0b0, every: 5 },
 ];
 
 /** A line of up to `most` points drawn as a glowing band. */
@@ -603,6 +608,7 @@ export function createMagic(on) {
   };
 
   Object.assign(cast, newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, comet, wait, start, ringMap, now: () => time }));
+  Object.assign(cast, newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, wait, start, ringMap, now: () => time }));
 
   const screen = new THREE.Vector2();
   return {

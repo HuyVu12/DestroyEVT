@@ -35,7 +35,8 @@ const NOTES = {
   fire: 'Quả cầu lửa nổ to', hole: 'Hút mọi thứ rồi nén nổ', meteor: 'Đá trời rơi xuống', bolt: 'Sét đánh lan', ice: 'Gai băng trồi lên',
   storm: 'Vòi rồng cuốn đi', float: 'Nhấc bổng rồi thả rơi', shock: 'Sóng đẩy văng', ray: 'Cột sáng quét phá', quake: 'Đất nứt, nhà rung',
   wave: 'Tường nước cuốn phăng', dragon: 'Rồng lửa bay lượn', giant: 'Nắm đấm trời giáng', swords: 'Mưa kiếm ánh sáng', volcano: 'Núi lửa phun đá',
-  nova: 'Nổ sao chói loà', still: 'Ngưng đọng rồi vỡ tung',
+  nova: 'Nổ sao chói loà', still: 'Ngưng đọng rồi vỡ tung', golem: 'Người đá giáng hai tay', firenado: 'Cột lửa cuốn mọi thứ',
+  acid: 'Giọt xanh ăn mòn', nuke: 'Chớp loá, mây nấm',
 };
 const tone = (id) => '#' + SPELLS.find((s) => s.id === id).color.toString(16).padStart(6, '0');
 const nameOf = (kind, id) => (kind === 'weapons' ? ITEMS[id][0] : SPELLS.find((s) => s.id === id).name);

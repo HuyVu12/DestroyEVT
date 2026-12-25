@@ -151,6 +151,32 @@ export const funnelMaterial = () => make(/* glsl */ `
     gl_FragColor = vec4(color * (0.2 + 1.15 * n), thick * 0.9 * power);
   }`, { wide: 3, tall: 14, color: new THREE.Color(0x8d8372) }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
 
+/** Flame climbing the wall of a tube, shaped like the funnel: tongues of fire that spin up it, hot at the rim. */
+export const flameMaterial = (hex) => make(/* glsl */ `
+  uniform float time, wide, tall;
+  varying vec3 at;
+  varying float edge;
+  void main() {
+    float h = uv.y, a = uv.x * 6.2831853, r = wide * (0.1 + 0.95 * pow(h, 1.4)) * (1.0 + 0.08 * sin(a * 4.0 + time * 6.0 + h * 8.0));
+    vec2 sway = vec2(sin(time * 1.3 + h * 3.0), cos(time * 1.0 + h * 2.6)) * h * wide * 0.25;
+    vec3 p = vec3(cos(a) * r + sway.x, h * tall, sin(a) * r + sway.y);
+    at = vec3(a, h, r);
+    vec4 v = modelViewMatrix * vec4(p, 1.0);
+    edge = abs(dot(normalize(normalMatrix * vec3(cos(a), -0.4, sin(a))), normalize(-v.xyz)));
+    gl_Position = projectionMatrix * v;
+  }`, /* glsl */ `
+  uniform float time, power, tall;
+  uniform vec3 color;
+  varying vec3 at;
+  varying float edge;
+  void main() {
+    float a = at.x + at.y * 6.0 - time * 7.0 / (0.4 + at.y);
+    float n = fbm(vec3(cos(a) * 2.2, at.y * tall * 0.6 - time * 2.4, sin(a) * 2.2));
+    float tongue = smoothstep(0.3, 0.75, n) * smoothstep(0.0, 0.45, edge) * smoothstep(1.0, 0.7, at.y) * smoothstep(0.0, 0.08, at.y);
+    vec3 hot = mix(color, vec3(1.0, 0.95, 0.7), smoothstep(0.55, 0.95, n) * (1.0 - at.y * 0.6));
+    gl_FragColor = vec4(hot * (0.5 + 1.4 * n) * power, tongue * power);
+  }`, { wide: 3, tall: 14, color: new THREE.Color(hex) }, { ...GLOW, side: THREE.DoubleSide });
+
 /** Motes that follow a path of their own: 0 spiral inwards, 1 whirl up, 2 rise slowly, 3 cold mist rolling out. */
 export const moteMaterial = (mode, color, size, soft = false) => make(/* glsl */ `
   uniform float time, power, reach, tall, size, high;
