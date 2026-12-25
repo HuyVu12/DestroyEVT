@@ -122,12 +122,12 @@ async function build(renderer, scene, camera) {
   }
   const farCar = [];
   nodes.find((n) => n.name === 'far').traverse((o) => { if (o.isMesh) farCar.push({ material: o.material.name === 'paint' ? white : look[o.material.name], geometry: unpacked(o.geometry).applyMatrix4(o.matrixWorld) }); });
-  kind('car', [...shell, ...machinery()].map((p) => Object.assign(p, { nested: true })), {}, { far: farCar, tinted: white, paint: true });
+  kind('car', [...shell, ...machinery()].map((p) => Object.assign(p, { nested: true, weld: 0.03 })), {}, { far: farCar, tinted: white, paint: true, coarse: (f) => simpler(f.geometry, 0.07) });
 
   // street furniture
   const prop = (name) => propFile.scene.children.find((c) => c.name.startsWith(name)), same = (m) => m;
   const planted = (node, scale = 1) => { const b = new THREE.Box3().setFromObject(node), c = b.getCenter(new THREE.Vector3()); node.scale.multiplyScalar(scale); node.position.set(node.position.x - c.x * scale, (node.position.y - b.min.y) * scale, node.position.z - c.z * scale); return node; };
-  const single = (name, file, how, scale) => kind(name, [scan(planted(prop(file), scale), how, same)]);
+  const single = (name, file, how, scale) => kind(name, [scan(planted(prop(file), scale), how, same)], {}, { coarse: (f) => simpler(f.geometry, 0.05) });
   single('lamp', 'street_lamp_01', { m: 'steelDark', mass: 90, section: 0.0022, wall: 0.005 }, 1.35);
   single('hydrant', 'fire_hydrant', { m: 'steelDark', mass: 70, section: 0.006, wall: 0.03 });
   single('bin', 'metal_trash_can', { m: 'steel', mass: 12, section: 0.002, wall: 0.001, free: true });
@@ -136,9 +136,9 @@ async function build(renderer, scene, camera) {
     const node = prop('jacaranda_tree'), wood = node.clone(), leaves = node.clone(), T = 0.5, prune = 2.3; // streets keep their trees clear of people's heads
     const root = new THREE.Vector3(0.15, -0.02, -0.55); // where the trunk leaves the ground, in the file
     const only = (o, test) => { const drop = []; o.traverse((m) => m.isMesh && !test(m.material.name) && drop.push(m)); drop.forEach((m) => m.removeFromParent()); o.scale.multiplyScalar(T); o.position.sub(root).multiplyScalar(T); return o; };
-    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25, prune }, same);
-    const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true, prune }, same);
-    kind('tree', [trunk, crown]);
+    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25, prune, hulls: [1.5, 2] }, same);
+    const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true, prune, hulls: [3, 2] }, same);
+    kind('tree', [trunk, crown], {}, { coarse: (f) => (/leaves/.test(f.material.name) ? sparser(f.geometry, 3) : simpler(f.geometry, 0.12)) });
     kinds.tree.box = new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, 3, 0.35)); // walk and shoot under the crown
   }
   {
@@ -231,24 +231,79 @@ async function build(renderer, scene, camera) {
   scene.add(shellGroup);
 
   // ---------- sleeping copies ----------
-  const crowd = new Map(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  // Each kind is drawn up to three times: close by in full, further away simplified, and simplified again for the shadow map.
+  // Every list only holds what that pass can see, so what is behind the player costs nothing.
+  const crowd = new Map();
   for (const p of plan) { if (!crowd.has(p.name)) crowd.set(p.name, []); crowd.get(p.name).push(p); }
-  for (const [name, list] of crowd) for (const f of kinds[name].far) {
-    const mesh = new THREE.InstancedMesh(f.geometry, f.material, list.length);
-    mesh.castShadow = !f.material.transparent; mesh.receiveShadow = true;
-    mesh.frustumCulled = false; // spread over the whole map anyway
-    const tinted = f.material === kinds[name].tinted;
-    list.forEach((p, i) => { p.slot = i; if (tinted) mesh.setColorAt(i, new THREE.Color(kinds[name].paint ? PAINTS[p.colour] : p.colour)); });
-    (kinds[name].crowd ??= []).push(mesh);
-    shellGroup.add(mesh);
+  let changed = true;
+  for (const [name, list] of crowd) {
+    const k = kinds[name], group = (thin, use) => {
+      k[use] = k.far.map((f) => {
+        const mesh = new THREE.InstancedMesh(thin && k.coarse ? k.coarse(f) : f.geometry, f.material, list.length);
+        mesh.frustumCulled = false; // sorted out by cull()
+        mesh.castShadow = use === 'shade';
+        mesh.receiveShadow = true;
+        mesh.count = 0;
+        mesh.userData.tinted = f.material === k.tinted;
+        if (mesh.userData.tinted) for (let i = 0; i < list.length; i++) mesh.setColorAt(i, new THREE.Color(1, 1, 1));
+        if (use === 'shade') { mesh.onBeforeShadow = () => { mesh.count = mesh.userData.count; }; mesh.onBeforeRender = () => { mesh.count = 0; }; }
+        shellGroup.add(mesh);
+        return mesh;
+      }).filter((m) => use !== 'shade' || !m.material.transparent || (shellGroup.remove(m), false));
+    };
+    group(false, 'close');
+    if (k.coarse) group(true, 'distant');
+    group(true, 'shade');
+    k.list = list;
+    const ball = k.box.getBoundingSphere(new THREE.Sphere());
+    if (name === 'tree') ball.set(new THREE.Vector3(0, 5, 0), 7.5); // its box is only the trunk
+    for (const p of list) {
+      p.at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
+      p.ball = ball.clone().applyMatrix4(p.at);
+      p.tint = new THREE.Color(k.paint ? PAINTS[p.colour] : p.colour);
+    }
   }
+  const fill = (meshes, chosen) => {
+    for (const mesh of meshes) {
+      chosen.forEach((p, i) => { mesh.setMatrixAt(i, p.at); if (mesh.userData.tinted) mesh.setColorAt(i, p.tint); });
+      mesh.count = mesh.userData.count = chosen.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  };
+  const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), last = new THREE.Matrix4(), lit = new THREE.Vector3(NaN);
+  let lastDetail = 0;
+  /** Choose what each pass draws. `sun`: centre of the shadow map, `reach`: its half width. */
+  const cull = (camera, sun, reach) => {
+    view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const moved = !view.equals(last) || lastDetail !== gfx.detail;
+    if (moved || changed) {
+      last.copy(view);
+      lastDetail = gfx.detail;
+      frustum.setFromProjectionMatrix(view);
+      const eye = camera.position;
+      for (const k of Object.values(kinds)) {
+        if (!k.list) continue;
+        const near = [], far = [];
+        for (const p of k.list) if (p.on && frustum.intersectsSphere(p.ball)) (k.distant && p.ball.center.distanceTo(eye) - p.ball.radius > gfx.detail ? far : near).push(p);
+        fill(k.close, near);
+        if (k.distant) fill(k.distant, far);
+      }
+    }
+    if (changed || !lit.equals(sun)) {
+      lit.copy(sun);
+      // a tall house further out still throws its shadow in
+      for (const k of Object.values(kinds)) if (k.list) fill(k.shade, k.list.filter((p) => p.on && Math.hypot(p.ball.center.x - sun.x, p.ball.center.z - sun.z) < reach * 1.42 + p.ball.radius));
+    }
+    changed = false;
+  };
 
-  const UP = new THREE.Vector3(0, 1, 0);
   const objectOf = (p) => {
-    const k = kinds[p.name], q = new THREE.Quaternion().setFromAxisAngle(UP, (p.turn * Math.PI) / 2), at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(1, 1, 1));
+    const k = kinds[p.name], q = new THREE.Quaternion(), at = p.at ?? new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
+    q.setFromRotationMatrix(at);
     return {
       name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(at),
-      show(on) { for (const mesh of k.crowd) { mesh.setMatrixAt(p.slot, on ? at : hidden); mesh.instanceMatrix.needsUpdate = true; } },
+      show(on) { p.on = on; changed = true; },
       unpack() {
         const id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
         const swap = (list) => (k.paint ? list.map((m) => (m === white ? near[p.colour] : m)) : list);
@@ -271,7 +326,7 @@ async function build(renderer, scene, camera) {
   const objects = plan.map(objectOf);
   // collision shapes are slow to work out: do it between frames, before the first car is hit
   (async () => {
-    for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts); if (!p.soft) p.cells; }
+    for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts, p.weld); p.cells; }
   })();
   const show = (on) => { shellGroup.visible = on; };
 
@@ -288,7 +343,7 @@ async function build(renderer, scene, camera) {
   scene.add(warm);
 
   return {
-    show,
+    show, cull,
     async compile() { await compileAhead(renderer, scene, camera); scene.remove(warm); },
     model() {
       const cars = objects.filter((o) => o.name === 'car'), trees = objects.filter((o) => o.name === 'tree');
@@ -306,6 +361,44 @@ async function build(renderer, scene, camera) {
       return { parts, scale: 1, spawn: { x: 2.6, z: 4.6, aimY: 0.6 }, shadow: 7 };
     },
   };
+}
+
+/** For things far away: corners closer than `grid` become one, triangles that vanish are dropped. Looks the same once `grid` is a pixel. */
+function simpler(geometry, grid) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry, pos = g.attributes.position, spots = new Map(), at = new Int32Array(pos.count), keep = [], seen = new Set();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) / grid)},${Math.round(pos.getY(i) / grid)},${Math.round(pos.getZ(i) / grid)}`;
+    if (!spots.has(key)) spots.set(key, i);
+    at[i] = spots.get(key);
+  }
+  for (let i = 0; i < pos.count; i += 3) {
+    const t = [at[i], at[i + 1], at[i + 2]];
+    if (t[0] === t[1] || t[1] === t[2] || t[2] === t[0]) continue;
+    const key = [...t].sort((a, b) => a - b).join();
+    if (!seen.has(key)) { seen.add(key); keep.push(i, i + 1, i + 2); }
+  }
+  return pick(g, keep, (i, v) => v.fromBufferAttribute(pos, at[i]));
+}
+
+/** Foliage: one triangle in `n`, each larger, so the crown stays as full. */
+function sparser(geometry, n) {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry, pos = g.attributes.position, keep = [], c = new THREE.Vector3(), q = new THREE.Vector3(), k = Math.sqrt(n);
+  for (let i = 0; i < pos.count; i += 3 * n) keep.push(i, i + 1, i + 2);
+  return pick(g, keep, (i, v) => {
+    const t = i - (i % 3);
+    c.set(0, 0, 0);
+    for (let a = 0; a < 3; a++) c.add(q.fromBufferAttribute(pos, t + a));
+    return v.fromBufferAttribute(pos, i).sub(c.multiplyScalar(1 / 3)).multiplyScalar(k).add(c);
+  });
+}
+function pick(g, keep, place) {
+  const out = new THREE.BufferGeometry(), v = new THREE.Vector3();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const n = a.itemSize, d = new Float32Array(keep.length * n);
+    keep.forEach((i, o) => { if (name === 'position') place(i, v).toArray(d, o * 3); else for (let c = 0; c < n; c++) d[o * n + c] = a.getComponent(i, c); });
+    out.setAttribute(name, new THREE.BufferAttribute(d, n));
+  }
+  return out;
 }
 
 /** Cut away what hangs lower than `height`, except around the trunk. */

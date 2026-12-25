@@ -247,7 +247,7 @@ export class World {
     const hull = (pts) => RAPIER.ColliderDesc.convexHull(new Float32Array(pts.flat().map((v) => v * shrink)));
     let descs;
     if (piece.solid && piece.standing && !part.soft) {
-      const { vertices, indices } = standingShape(piece.solid, piece.pts);
+      const { vertices, indices } = standingShape(piece.solid, piece.pts, part.weld);
       descs = [RAPIER.ColliderDesc.trimesh(vertices, indices)];
     } else if (piece.solid && piece.gen === 0) descs = part.cells.map(hull);
     else if (piece.gen === 0 && part.s === 'box') descs = [RAPIER.ColliderDesc.cuboid(...part.size.map((v) => (v * s * shrink) / 2))];
@@ -936,8 +936,8 @@ export class World {
 }
 
 const shapes = new WeakMap(); // twenty cars share one set of solids
-export function standingShape(solid, pts) {
-  if (!shapes.has(solid)) shapes.set(solid, weld(solid, THREE.MathUtils.clamp(Math.cbrt(span(pts)) * 0.02, 0.003, 0.02)));
+export function standingShape(solid, pts, grid = THREE.MathUtils.clamp(Math.cbrt(span(pts)) * 0.02, 0.003, 0.02)) {
+  if (!shapes.has(solid)) shapes.set(solid, weld(solid, grid));
   return shapes.get(solid);
 }
 

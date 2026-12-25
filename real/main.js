@@ -970,6 +970,7 @@ function frame() {
   renderer.shadowMap.needsUpdate = shadowDue && (frames = (frames + 1) % gfx.every) === 0;
   if (renderer.shadowMap.needsUpdate) shadowDue = false;
   shadowState = stir;
+  if (following) city.cull(camera, sun.target.position, sun.shadow.camera.right);
   adapt(real);
   composer.render();
   camera.position.set(x, y, z);
