@@ -8,6 +8,7 @@ import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
 import { makeUi } from './ui.js';
+import { makeWheel } from './wheel.js';
 import { loadWeapons, grenadeModel, chargeModel, clock as clockFace, maulModel } from './weapons.js';
 import { makeRelics, RELICS } from './relics.js';
 import { createMagic, SPELLS, Band } from './magic.js';
@@ -920,6 +921,7 @@ function dress(indoor) {
 }
 async function load(name) {
   if (!physicsReady) return;
+  wheel.close();
   if (name === 'room' && !room) {
     $('loading').hidden = false;
     try {
@@ -1046,8 +1048,9 @@ const ui = makeUi({
   on: {
     click: () => { initAudio(); play('step', { vol: 0.12, rate: 1.7, wet: 0 }); },
     pick: (name) => pick(name),
+    take: (name) => choose(name),
     turn: (i) => turnTo(i),
-    pause: (now) => { paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
+    pause: (now) => { if (now) wheel.close(); paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
     resume: (byHand) => { if (byHand && !touchDevice) lockPointer(); },
   },
 });
@@ -1073,7 +1076,8 @@ canvas.addEventListener('pointerdown', (e) => {
     drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() });
     return;
   }
-  if (e.button === 2 && weapon === 'book') leaf(1);
+  if (wheel.isOpen()) return e.button === 0 ? void wheel.confirm() : wheel.close();
+  if (e.button === 2 && magicChoices()) openWheel();
   else if (e.button === 2 && locked()) zooming = true;
   if (e.button !== 0) return;
   if (!locked()) {
@@ -1094,7 +1098,8 @@ addEventListener('pointermove', (e) => {
     if (d.moved > 10) turn(dx, dy, 0.006);
     return;
   }
-  if (locked()) turn(e.movementX, e.movementY, 0.0022);
+  if (wheel.isOpen()) { if (locked()) wheel.move(e.movementX, e.movementY); }
+  else if (locked()) turn(e.movementX, e.movementY, 0.0022);
   else {
     if (e.buttons & 2) turn(e.movementX, e.movementY, 0.005);
     if (e.target === canvas) aimAt(e.clientX, e.clientY);
@@ -1170,6 +1175,32 @@ function pick(name) {
   unwind();
   ui.hold('weapons', name);
 }
+// Taking a thing that holds more than one magic asks which: the game slows to a crawl while you choose.
+const wheel = makeWheel({
+  onClose: () => document.body.classList.remove('choosing'),
+  onPick: (id) => { turnTo(SPELLS.findIndex((s) => s.id === id)); sweep(700, 2100, 0.25, 0.2, 'sine'); play('step', { vol: 0.2, rate: 2 }); },
+  onMove: () => play('step', { vol: 0.07, rate: 2.6, wet: 0 }),
+});
+/** What the thing in hand can be set to, if it can. */
+function magicChoices() {
+  if (weapon === 'book') return { title: 'Chọn phép', items: ui.spellChoices(), current: SPELLS[spell].id };
+  return null;
+}
+function openWheel() {
+  const choices = magicChoices();
+  if (!choices || !physicsReady || paused) return;
+  firing = queued = zooming = false;
+  unwind();
+  wheel.open(choices);
+  document.body.classList.add('choosing'); // the belt would only show through
+  sweep(300, 900, 0.18, 0.12, 'sine');
+}
+/** Picked by hand, from the belt or a number key. */
+function choose(name) {
+  wheel.close();
+  if (name !== weapon) pick(name);
+  openWheel();
+}
 /** Turn the book to spell `i`. */
 function turnTo(i) {
   const n = SPELLS.length, to = ((i % n) + n) % n;
@@ -1195,15 +1226,16 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (ui.isOpen()) return;
+  if (wheel.isOpen() && wheel.key(e.code)) return void e.preventDefault();
   const n = ui.carried.weapons[e.key - 1];
-  if (n) pick(n);
+  if (n) choose(n);
   else if (e.code === 'KeyF' && weapon === 'book') leaf(e.shiftKey ? -1 : 1);
   else if (e.code === 'KeyR') load(targetName);
   else if (e.code === 'KeyE' && !e.repeat) use();
   else if (e.code === 'KeyQ') pick(ui.carried.weapons.includes(lastWeapon) ? lastWeapon : ui.next('weapons', 1));
   else if (e.code === 'KeyM') mute();
 });
-canvas.addEventListener('wheel', (e) => pick(ui.next('weapons', Math.sign(e.deltaY))), { passive: true });
+canvas.addEventListener('wheel', (e) => { wheel.close(); pick(ui.next('weapons', Math.sign(e.deltaY))); }, { passive: true });
 
 // ---------- loop ----------
 let shadowState = -1, shownScore = -1, clockTime = 0, walked = 0, drawn = 1, lookFor = 0;
@@ -1281,7 +1313,7 @@ const clock = new THREE.Clock();
 function frame(real) {
   clockTime += real;
   freeze -= real;
-  const dt = freeze > 0 ? real * 0.05 : real; // hit-stop: a heavy blow lands for a few hundredths of a second
+  const dt = freeze > 0 ? real * 0.05 : wheel.isOpen() ? real * 0.15 : real; // hit-stop: a heavy blow lands for a few hundredths of a second; choosing magic slows time
   // recoil pushes the view up quickly and gives most of it back
   const give = 1 - Math.exp(-real * 22);
   player.look(-kick.yaw * give, -kick.pitch * give);

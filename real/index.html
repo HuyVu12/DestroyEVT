@@ -23,6 +23,7 @@
   #cross::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid rgb(255 255 255 / .9); border-radius: 50%; box-shadow: 0 0 4px #000; }
   #cross::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff5a36; border-radius: 50%; }
   .playing #cross::before { opacity: 0; }
+  .choosing #belt, .choosing #cross { visibility: hidden; }
   #cross i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--c, #fff) calc(var(--p, 0) * 1turn), rgb(255 255 255 / .16) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); opacity: 0; }
   #cross.charging i { opacity: 1; }
   #cross b { position: absolute; top: 27px; left: -4px; width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / .22); box-shadow: 0 0 3px #000; opacity: 0; }
@@ -259,7 +260,7 @@
   <div id="keys" class="mouse">
     <span><kbd>W A S D</kbd>Đi</span><span><kbd>Shift</kbd>Chạy</span><span><kbd>Space</kbd>Nhảy</span><span><kbd>C</kbd>Ngồi</span>
     <span><kbd>1 - 9</kbd>Đổi đồ</span><span><kbd>Q</kbd>Món vừa dùng</span><span><kbd>Tab</kbd>Kho đồ</span><span><kbd>E</kbd>Cầm vật, bấm chuột để ném</span>
-    <span><kbd>Giữ chuột</kbd>Tích chiêu phép</span><span><kbd>Chuột phải</kbd>Ngắm, hoặc đổi phép</span><span><kbd>F</kbd>Đổi phép</span><span><kbd>R</kbd>Dựng lại</span><span><kbd>M</kbd>Âm thanh</span>
+    <span><kbd>Giữ chuột</kbd>Tích chiêu phép</span><span><kbd>Chuột phải</kbd>Ngắm, hoặc vòng chọn phép</span><span><kbd>F</kbd>Đổi phép</span><span><kbd>R</kbd>Dựng lại</span><span><kbd>M</kbd>Âm thanh</span>
   </div>
   <footer><button class="side" data-open="bag">Kho đồ</button><a class="side" href="../voxel/">Bản khối vuông</a></footer>
 </dialog>
