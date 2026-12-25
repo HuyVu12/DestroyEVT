@@ -432,7 +432,7 @@ async function build(renderer, scene, camera) {
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
   const coloured = tiny.clone().setAttribute('color', tiny.attributes.normal);
   const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
-  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', 'barrierRed', 'barrierWhite', 'plate', 'white', 'concrete', 'steelDark', 'chrome', 'rubber', 'leather', 'blackPlastic', 'steel', 'glass', 'headlight', 'tailLight', ...Object.keys(rocketMaterials())]) {
+  for (const name of new Set([...Object.keys(rocketMaterials()), ...Object.keys(MATERIALS)])) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
@@ -440,6 +440,7 @@ async function build(renderer, scene, camera) {
     if (MATERIALS[name].shardMaterial) add(new THREE.Mesh(tiny, MATERIALS[name].shardMaterial));
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));
+  for (const side of [THREE.FrontSide, THREE.DoubleSide]) add(new THREE.Mesh(tiny, new THREE.MeshStandardMaterial({ side }))); // handles and other plain parts
   shellGroup.visible = lot.visible = true;
   scene.add(warm);
 

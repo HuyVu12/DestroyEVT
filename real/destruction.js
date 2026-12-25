@@ -133,6 +133,9 @@ export class World {
     scene.add(this.group);
     const s = (this.scale = model.scale);
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+    // removing a body already forgets its colliders; Rapier then looks through every collider there is, each time,
+    // which froze the game once a few buildings lay in thousands of pieces
+    this.world.colliders.unmapRemovedColliders = () => {};
     this.parts = []; this.pieces = []; this.links = []; this.grounded = []; this.supports = {};
     this.geos = new Map();
     this.later = []; // blasts that still have to reach a sleeping building
@@ -151,6 +154,7 @@ export class World {
     this.stepCost = 0;
     this.broken = 0;
     this.dirty = false;
+    this.down = new Map(); // support name -> the height from which it has already come down
     this.time = 0;
     this.acc = 0;
     this.sleepers = new Map(); // collider handle -> object
@@ -763,7 +767,12 @@ export class World {
   explode(at, tnt, only) {
     if (!only) {
       // the nearest sleeper feels it at once, the others one per frame, as the wave travels
-      const near = [...this.sleepers.values()].map((object) => ({ object, at, tnt, d: object.box.distanceToPoint(at) })).filter((x) => x.d < Math.min(11, blastReach(tnt, 8))).sort((a, b) => a.d - b.d);
+      const near = [], reach = Math.min(11, blastReach(tnt, 8));
+      for (const object of this.sleepers.values()) {
+        const d = object.box.distanceToPoint(at);
+        if (d < reach) near.push({ object, at, tnt, d });
+      }
+      near.sort((a, b) => a.d - b.d);
       if (near.length && near[0].d < 1.5) this.rouse(near.shift().object);
       this.later.push(...near);
     }
@@ -1032,7 +1041,8 @@ export class World {
 
   /** Tall structures give way when one level loses too much of what carries it. */
   collapse() {
-    for (const level of weakLevels(this.parts, this.supports, (i) => this.pieces[i].standing)) {
+    for (const level of weakLevels(this.parts, this.supports, (i) => this.pieces[i].standing, this.down)) {
+      this.down.set(level.name, level.from);
       let fell = 0;
       const lengths = new Map();
       for (const piece of this.pieces) {

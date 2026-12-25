@@ -262,23 +262,45 @@ export function floating(links, grounded, standing) {
  * bending from its now off-centre load, are stressed beyond the safety factor the structure was built with.
  * Everything from `y` upwards within `reach` of the axis comes down, leaning towards the missing side.
  */
-export function weakLevels(parts, supports, standing) {
-  const out = [];
+export function weakLevels(parts, supports, standing, down) {
+  const out = [], bearing = bearers(parts);
   for (const [name, axis] of Object.entries(supports || {})) {
-    const bands = new Map();
-    parts.forEach((p, i) => {
-      if (p.bear !== name) return;
-      const b = bands.get(p.band) || { total: 0, left: [], y: p.p[1] };
-      b.total++;
-      if (standing(i)) b.left.push([p.p[0] - axis.x, p.p[2] - axis.z]);
-      bands.set(p.band, b);
-    });
-    for (const [, b] of [...bands].sort((a, z) => a[0] - z[0])) {
-      if (b.left.length === b.total || stressRatio(b.left, b.total) < axis.safety) continue;
-      const x = -b.left.reduce((n, p) => n + p[0], 0), z = -b.left.reduce((n, p) => n + p[1], 0), len = Math.hypot(x, z);
-      out.push({ ...axis, y: b.y, lean: len > 0.01 ? [x / len, z / len] : [1, 0] });
+    const under = down?.get(name) ?? Infinity; // what is above has fallen already
+    for (const { y, ids } of bearing.get(name) || []) {
+      if (y >= under - 1e-6) break;
+      let n = 0;
+      for (const i of ids) if (standing(i)) n++;
+      if (n === ids.length) continue;
+      const left = [];
+      for (const i of ids) if (standing(i)) left.push([parts[i].p[0] - axis.x, parts[i].p[2] - axis.z]);
+      if (stressRatio(left, ids.length) < axis.safety) continue;
+      const x = -left.reduce((s, p) => s + p[0], 0), z = -left.reduce((s, p) => s + p[1], 0), len = Math.hypot(x, z);
+      out.push({ ...axis, name, from: y, y, lean: len > 0.01 ? [x / len, z / len] : [1, 0] });
       break;
     }
   }
   return out;
+}
+
+const borne = new WeakMap(); // parts -> { seen, names: support name -> levels from the bottom up }
+/** The supporting parts of every structure, sorted once instead of searched out of all parts each time something breaks. */
+function bearers(parts) {
+  let c = borne.get(parts);
+  if (!c || c.seen > parts.length || parts[c.seen - 1] !== c.last) borne.set(parts, (c = { seen: 0, last: undefined, names: new Map() }));
+  if (c.seen === parts.length) return c.names;
+  for (let i = c.seen; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p.bear) continue;
+    if (!c.names.has(p.bear)) c.names.set(p.bear, []);
+    const levels = c.names.get(p.bear);
+    let level = levels.find((l) => l.band === p.band);
+    if (!level) {
+      levels.push((level = { band: p.band, y: p.p[1], ids: [] }));
+      levels.sort((a, b) => a.band - b.band);
+    }
+    level.ids.push(i);
+  }
+  c.seen = parts.length;
+  c.last = parts[c.seen - 1];
+  return c.names;
 }

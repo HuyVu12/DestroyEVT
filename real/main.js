@@ -933,6 +933,21 @@ function shaderSamples(list) {
   }
   return warm;
 }
+/** Every kind of shadow caster there is. Their shaders only build when something is drawn into the shadow map. */
+function shadowSamples() {
+  const group = new THREE.Group(), map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1), white = new THREE.Color(1, 1, 1);
+  map.needsUpdate = true;
+  for (const side of [THREE.FrontSide, THREE.DoubleSide])
+    for (const skin of [{}, { map }, { map, alphaTest: 0.5 }]) {
+      const m = new THREE.MeshStandardMaterial({ side, ...skin });
+      const batch = new THREE.BatchedMesh(1, 36, 0, m), tinted = new THREE.InstancedMesh(warmGeo, m, 1);
+      batch.setColorAt(batch.addInstance(batch.addGeometry(warmGeo)), white);
+      tinted.setColorAt(0, white);
+      for (const o of [new THREE.Mesh(warmGeo, m), new THREE.InstancedMesh(warmGeo, m, 1), tinted, batch])
+        group.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
+    }
+  return group;
+}
 let vents = []; // where cold gas boils off
 let world, targetName, physicsReady = false, room = null, city = null, following = false;
 const outside = { sky: null, exposure: 1.15 };
@@ -1002,7 +1017,7 @@ async function load(name) {
   if (fresh) Object.assign(materials, fresh);
   targetName = name;
   if (world?.held) world.held = null;
-  world?.destroy(scene);
+  try { world?.destroy(scene); } catch (e) { console.error(e); } // a faulted physics world cannot even be freed
   dress(name === 'room');
   const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
   following = !!model.follow;
@@ -1541,8 +1556,10 @@ chip(new THREE.Vector3(0, 1, 0), 0xffffff, 0.001, 0, 0.1, 6);
 magic.warm(true);
 beamBand.mesh.visible = true;
 for (const v of Object.values(views)) v.group.visible = true;
+warm.add(shadowSamples(), new THREE.Mesh(warmGeo, new THREE.MeshStandardMaterial())); // the last: handles and other plain parts
 scene.add(warm);
 await Promise.all([compileAhead(renderer, scene, camera), compileAhead(renderer, viewScene, viewCamera)]);
+renderer.shadowMap.needsUpdate = true;
 composer.render();
 magic.warm(false);
 beamBand.mesh.visible = false;
@@ -1550,11 +1567,30 @@ for (const [name, v] of Object.entries(views)) v.group.visible = name === weapon
 scene.remove(warm);
 for (const p of sprites.slice(0, 2)) p.s.visible = false;
 $('loading').hidden = true;
-renderer.setAnimationLoop(() => {
+// an error must not end the game: three asks for the next frame only after this one returns
+let failed = 0, reported = new Set();
+function tick() {
   const real = Math.min(clock.getDelta(), 1 / 20);
   if (!paused) return frame(real);
   mixLoops(); // motors run down
   if (stale) { stale = false; composer.render(); } // resized or rebuilt behind the panel
+}
+renderer.setAnimationLoop(() => {
+  try {
+    tick();
+    failed = 0;
+  } catch (e) {
+    if (!reported.has(String(e))) console.error(e);
+    reported.add(String(e));
+    // the same trouble frame after frame (the physics engine does not recover from a fault): lay the place out anew
+    if (++failed === 30) load(targetName).catch((again) => { console.error(again); location.reload(); });
+  }
+});
+// the graphics card was taken away (driver restart, out of memory): what it held is gone, so start over
+canvas.addEventListener('webglcontextlost', () => {
+  $('status').textContent = 'Card đồ họa vừa bị ngắt, đang tải lại...';
+  $('loading').hidden = false;
+  setTimeout(() => location.reload(), 2500);
 });
 document.body.dataset.ready = 'yes';
 window.game = { get world() { return world; }, relics, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, fuse, magic, frame, composer, pick, load, use }; // used by the end-to-end test
