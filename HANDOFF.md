@@ -55,6 +55,7 @@ Trạng thái ghi ngày 2026-12-25.
 ## Chạy
 
 - Chơi: `python -m http.server 8137` ở thư mục gốc rồi mở `http://127.0.0.1:8137/real/`.
+- Đăng để chơi qua mạng: `python tools/page.py <node_modules> <thư mục trống>` gói game thành một thư mục tự đủ (kèm thư viện, mô hình và âm thanh để trong JSON) rồi đăng thư mục đó thành artifact trên claude.ai.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
 - `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
