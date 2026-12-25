@@ -59,6 +59,8 @@ Trạng thái ghi ngày 2026-12-25.
 - Vật trong thành phố "ngủ": vẽ bằng InstancedMesh với một hộp va chạm, chỉ bung thành các bộ phận thật khi bị bắn, nổ gần, bị vật nặng rơi trúng, hoặc (với nhà) khi người chơi đến gần. Xem `sleep`, `rouse`, `install`, `crush` trong `destruction.js`.
 - Mọi hiệu ứng dùng chung một đèn điểm (`flash`), vì thêm đèn là phải dịch lại shader và gây khựng.
 - Bloom chỉ bật ở mức Cao, nên hiệu ứng phải tự có quầng sáng riêng.
+- Shader đổ bóng chỉ được dịch khi có vật vẽ vào bản đồ bóng, nên `shadowSamples()` trong `main.js` dựng sẵn các kiểu lúc tải.
+- Rapier 0.21 rà lại mọi khối va chạm sau mỗi lần xoá một vật; `World` tắt việc đó vì các khối của vật đã được quên ngay trước đó, đừng bỏ dòng này.
 
 ## Điều khiển
 
@@ -70,6 +72,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Chọn sách phép hay gậy phép thì hiện vòng tròn chọn phép, chuột phải để mở lại; với sách, F lật sang phép kế tiếp.
 - Mục "Hợp thể" trong vòng tròn của sách: chọn nguyên tố thứ nhất rồi thứ hai.
 - Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.
+- F3 (hoặc nút trong menu) hiện thông số máy: khung hình/giây, khung chậm nhất, thời gian tính và vẽ trên CPU, card đồ họa; tự hiện khi trình duyệt không dùng card đồ họa.
 
 ## Chạy
 
@@ -101,6 +104,14 @@ Trên máy ảo không có card đồ họa (chỉ tính phần CPU, không tín
 
 Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba góc nhìn trong thành phố, lệnh vẽ tăng từ 75-127 lên 115-172, tam giác tăng từ 110-490 nghìn lên 195-618 nghìn, phần CPU mỗi khung dưới 0,5 ms.
 
+Sau đợt sửa đứng hình (đo trên máy ảo, chỉ phần CPU):
+
+- Người dùng báo thỉnh thoảng đứng hình.
+- Xoá 500 mảnh khi có 30.000 khối va chạm: từ 546 ms còn 1 ms.
+- Phá bốn góc phố: khung chậm nhất từ 157 ms còn khoảng 50 ms.
+- Shader bị dịch muộn khi dùng lần lượt mọi món: từ 16 còn 4.
+- Chơi ngẫu nhiên tự động khoảng 2.500 hành động không gặp lỗi nào.
+
 ## Đã kiểm tra độc lập
 
 - Một agent riêng đã chơi thử và chấm phòng, nhà, xe, tên lửa, thành phố, 8 phép và 5 vũ khí mới; các lỗi nặng và vừa agent đó tìm ra đã sửa xong.
@@ -116,7 +127,7 @@ Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba g�
 
 ## Việc còn lại
 
-1. Đo lại trên máy thật rồi chỉnh các mức trong `gfx.js` nếu cần.
+1. Xin người dùng ảnh bảng thông số (F3) lúc đang lag, rồi chỉnh các mức trong `gfx.js` theo đó.
 2. Sấm sét lần đầu và hố đen trong phòng vẫn có khung dài (75-100 ms trên máy ảo).
 3. Vệt nắng trên ghế sofa đen trong phòng còn hơi gắt và viền hơi lởm chởm.
 4. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
