@@ -14,6 +14,7 @@ import { tyreMaterial, wheelOf, wrapTyres, flakes, printMaterial, PLATE, sticker
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
+import { streetKinds, streetPlan, streetLife } from './street.js';
 
 const BLOCK = 38, STREET = 13, PITCH = BLOCK + STREET, KERB = 0.15, HALF = PITCH * 1.5 + STREET / 2;
 const PAINTS = [0x9c0a12, 0xdfe1e3, 0x101216, 0x16356e, 0x868c92, 0xd29a0c], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
@@ -195,6 +196,8 @@ async function build(renderer, scene, camera) {
     kind('bench', parts);
   }
 
+  streetKinds(kind, simpler);
+
   // ---------- plan ----------
   const plan = [], put = (name, x, z, turn = 0, y = KERB, colour) => plan.push({ name, x, y, z, turn, colour });
   let seed = 11;
@@ -223,6 +226,7 @@ async function build(renderer, scene, camera) {
     }
   }
   put('launch', 0, 0); // the square in the middle
+  streetPlan(put, random, BLOCK, PITCH, KERB);
   // cars along the kerbs and a few in the lanes
   const spots = [];
   for (const k of [-1.5, -0.5, 0.5, 1.5]) for (let u = -70; u <= 70; u += 7.5) for (const s of [1, -1]) {
@@ -372,13 +376,13 @@ async function build(renderer, scene, camera) {
   };
 
   const objectOf = (p) => {
-    const k = kinds[p.name], q = new THREE.Quaternion(), at = p.at ?? new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
-    q.setFromRotationMatrix(at);
+    const k = kinds[p.name], q = new THREE.Quaternion(), placed = () => p.at ?? new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
     return {
-      name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(at),
+      name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(placed()),
       show(on) { p.on = on; changed = true; },
       unpack() {
-        const id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
+        const at = placed(), id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
+        q.setFromRotationMatrix(at); // where it is now: what drives has moved
         const swap = (list) => (k.paint ? list.map((m) => (m === white ? near[p.colour] : m)) : list);
         const parts = k.parts.map((part) => {
           const own = Object.create(part);
@@ -386,7 +390,7 @@ async function build(renderer, scene, camera) {
           e.setFromQuaternion(r.copy(q).multiply(new THREE.Quaternion().setFromEuler(e.set(...part.r))));
           own.r = [e.x, e.y, e.z];
           if (part.bear) own.bear = part.bear + id;
-          if (part.m === 'stucco') own.tint = p.colour;
+          if (part.m === 'stucco' || part.coat) own.tint = p.colour;
           if (part.s === 'mesh') { own.baked = swap(part.baked); own.loose = swap(part.loose); }
           return own;
         });
@@ -397,6 +401,8 @@ async function build(renderer, scene, camera) {
     };
   };
   const objects = plan.map(objectOf);
+  const paints = PAINTS.map((c) => new THREE.Color(c));
+  const life = streetLife({ kinds, objects, plan, objectOf, group: shellGroup, paints, PITCH, HALF });
   // collision shapes are slow to work out: do it between frames, before the first car is hit
   (async () => {
     for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts, p.weld); p.cells; }
@@ -406,7 +412,7 @@ async function build(renderer, scene, camera) {
   // shaders for everything that can appear, before the first frame
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
   const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
-  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', 'barrierRed', 'barrierWhite', 'plate', ...Object.keys(rocketMaterials())]) {
+  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', 'barrierRed', 'barrierWhite', 'plate', 'white', 'concrete', 'steelDark', 'chrome', 'rubber', 'leather', 'blackPlastic', 'steel', 'glass', 'headlight', 'tailLight', ...Object.keys(rocketMaterials())]) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
@@ -418,13 +424,16 @@ async function build(renderer, scene, camera) {
 
   return {
     show, cull,
+    /** Once a frame in the city: traffic drives, wires follow their poles. */
+    update(dt, world, eye) { life.update(dt, world, eye); },
     async compile() { await compileAhead(renderer, scene, camera); scene.remove(warm); },
     model() {
       const cars = objects.filter((o) => o.name === 'car'), trees = objects.filter((o) => o.name === 'tree');
-      const skip = new Set([...cars.filter((_, i) => i % 10 >= gfx.cars * 10), ...trees.filter((_, i) => i % 10 >= gfx.trees * 10)]);
+      const motos = objects.filter((o) => o.name === 'bike'), skip = new Set([...cars.filter((_, i) => i % 10 >= gfx.cars * 10), ...motos.filter((_, i) => i % 10 >= gfx.cars * 10), ...trees.filter((_, i) => i % 10 >= gfx.trees * 10)]);
       skip.forEach((o) => o.show(false));
+      const driving = life.reset();
       return {
-        parts: [], objects: objects.filter((o) => !skip.has(o)), statics, scale: 1, shadow: 46, follow: true,
+        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], statics, scale: 1, shadow: 46, follow: true,
         spawn: { x: 28, z: PITCH / 2 + 2, aimX: 0, aimY: 13, aimZ: 0 },
         vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),

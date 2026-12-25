@@ -1331,6 +1331,7 @@ function frame(real) {
 
   updateProjectiles(dt);
   magic.update(dt);
+  if (targetName === 'city' && city) city.update(dt, world, camera.position);
   relics.update(dt, weapon, held > 0.18 && w.charge ? levelOf(w) : 0);
   mixLoops();
   if (vents.length && (nextPuff -= dt) <= 0) {
