@@ -90,7 +90,8 @@ export function unpacked(geometry) {
 /** Interleave a mesh into one solid, positions relative to its centre. */
 export function solidFrom(meshes, materials) {
   const box = new THREE.Box3();
-  for (const m of meshes) box.expandByObject(m);
+  // not expandByObject: it recomputes matrixWorld and would undo the placement of a mesh without a parent
+  for (const m of meshes) box.union(new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position).applyMatrix4(m.matrixWorld));
   const centre = box.getCenter(new THREE.Vector3()), chunks = [], mat = [];
   const p = new THREE.Vector3(), normal = new THREE.Matrix3();
   for (const mesh of meshes) {

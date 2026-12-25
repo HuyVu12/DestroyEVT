@@ -1,4 +1,4 @@
-import sys, functools, threading, http.server
+import os, sys, functools, threading, http.server
 from playwright.sync_api import sync_playwright
 
 # Windows: the real graphics card. Elsewhere: software drawing, good for logic and pictures, useless for speed.
@@ -6,8 +6,25 @@ CHROME = dict(channel="chrome", args=["--use-angle=d3d11", "--enable-gpu", "--ig
 root, out = sys.argv[1], sys.argv[2]
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
-    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript"}
     def log_message(self, *a): pass
+    # Where cdn.jsdelivr.net is blocked: LIBS=<node_modules with three and @dimforge/rapier3d-compat> serves the same files from disk.
+    def do_GET(self):
+        libs = os.environ.get("LIBS")
+        file = self.path.split("?")[0]
+        if libs and file.startswith("/npm/"):
+            name = file[5:].replace("@0.180.0", "").replace("@0.21.0", "")
+            return self.reply(open(os.path.join(libs, name), "rb").read(), name)
+        if libs and file.startswith("/real") and file.endswith((".js", "/", ".html")):
+            name = file[1:] + ("index.html" if file.endswith("/") else "")
+            return self.reply(open(os.path.join(root, name), "rb").read().replace(b"https://cdn.jsdelivr.net", b"http://" + self.headers["Host"].encode()), name)
+        super().do_GET()
+    def reply(self, body, name):
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(name))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
 http.server.ThreadingHTTPServer.request_queue_size = 128
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=root))

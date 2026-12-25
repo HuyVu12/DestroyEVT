@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MATERIALS, surface, std, def } from './materials.js';
 import { STRIDE, extremePoints, cells, sortSolid } from './meshcut.js';
-import { partGeometry } from './destruction.js';
+import { partGeometry, standingShape } from './destruction.js';
 import { structure, kit } from './models.js';
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
@@ -92,10 +92,10 @@ async function build(renderer, scene, camera) {
     node.updateMatrixWorld(true);
     const list = [];
     node.traverse((o) => { if (o.isMesh) list.push(Object.assign(new THREE.Mesh(unpacked(o.geometry), look(o.material)), { matrixWorld: o.matrixWorld })); });
-    const materials = [], made = solidFrom(list, materials), solid = sortSolid(made.solid), broken = MATERIALS[how.m].shardMaterial || MATERIALS[how.m].material;
+    const materials = [], made = solidFrom(list, materials), solid = prune(sortSolid(made.solid), made.centre, how.prune), broken = MATERIALS[how.m].shardMaterial || MATERIALS[how.m].material;
     let hulls;
     const all = [...materials, broken];
-    return { s: 'mesh', name: node.name, p: made.centre.toArray(), r: [0, 0, 0], solid, pts: extremePoints(solid), get cells() { return (hulls ??= cells(solid)); }, baked: all, loose: all, ...how };
+    return { s: 'mesh', name: node.name, p: made.centre.toArray(), r: [0, 0, 0], solid, pts: extremePoints(solid), get cells() { return (hulls ??= cells(solid, ...(how.hulls || []))); }, baked: all, loose: all, ...how };
   };
 
   // cars: every plain colour sits in the vertices, so six materials draw all of it
@@ -110,13 +110,13 @@ async function build(renderer, scene, camera) {
   const nodes = [...carFile.scene.children], shell = [];
   for (const n of nodes) {
     if (n.name === 'far') continue;
-    const p = scan(n, carKind(n.name), (m) => (m.name === 'paint' ? white : look[m.name]));
+    const p = scan(n, { hulls: [0.7, 2], ...carKind(n.name) }, (m) => (m.name === 'paint' ? white : look[m.name]));
     p.baked = p.loose = [...p.baked.slice(0, -1), inside];
     shell.push(p);
   }
   const farCar = [];
   nodes.find((n) => n.name === 'far').traverse((o) => { if (o.isMesh) farCar.push({ material: o.material.name === 'paint' ? white : look[o.material.name], geometry: unpacked(o.geometry).applyMatrix4(o.matrixWorld) }); });
-  kind('car', [...shell, ...machinery()], {}, { far: farCar, tinted: white, paint: true });
+  kind('car', [...shell, ...machinery()].map((p) => Object.assign(p, { nested: true })), {}, { far: farCar, tinted: white, paint: true });
 
   // street furniture
   const prop = (name) => propFile.scene.children.find((c) => c.name.startsWith(name)), same = (m) => m;
@@ -127,13 +127,13 @@ async function build(renderer, scene, camera) {
   single('bin', 'metal_trash_can', { m: 'steel', mass: 12, section: 0.002, wall: 0.001, free: true });
   single('cabinet', 'utility_box_02', { m: 'steel', mass: 60, section: 0.004, wall: 0.002 });
   {
-    const node = prop('jacaranda_tree'), wood = node.clone(), leaves = node.clone(), T = 0.44;
-    const only = (o, test) => { const drop = []; o.traverse((m) => m.isMesh && !test(m.material.name) && drop.push(m)); drop.forEach((m) => m.removeFromParent()); o.scale.multiplyScalar(T); return o; };
-    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25 }, same);
-    const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true }, same);
-    trunk.p[1] += 0.02;
+    const node = prop('jacaranda_tree'), wood = node.clone(), leaves = node.clone(), T = 0.5, prune = 2.3; // streets keep their trees clear of people's heads
+    const root = new THREE.Vector3(0.15, -0.02, -0.55); // where the trunk leaves the ground, in the file
+    const only = (o, test) => { const drop = []; o.traverse((m) => m.isMesh && !test(m.material.name) && drop.push(m)); drop.forEach((m) => m.removeFromParent()); o.scale.multiplyScalar(T); o.position.sub(root).multiplyScalar(T); return o; };
+    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25, prune }, same);
+    const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true, prune }, same);
     kind('tree', [trunk, crown]);
-    kinds.tree.box = new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, 3, 0.35)).translate(new THREE.Vector3(-node.position.x, 0, 0)); // walk and shoot under the crown
+    kinds.tree.box = new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, 3, 0.35)); // walk and shoot under the crown
   }
   {
     const { parts, box } = kit();
@@ -263,6 +263,10 @@ async function build(renderer, scene, camera) {
     };
   };
   const objects = plan.map(objectOf);
+  // collision shapes are slow to work out: do it between frames, before the first car is hit
+  (async () => {
+    for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts); if (!p.soft) p.cells; }
+  })();
   const show = (on) => { shellGroup.visible = on; };
 
   // shaders for everything that can appear, before the first frame
@@ -296,6 +300,18 @@ async function build(renderer, scene, camera) {
       return { parts, scale: 1, spawn: { x: 2.6, z: 4.6, aimY: 0.6 }, shadow: 7 };
     },
   };
+}
+
+/** Cut away what hangs lower than `height`, except around the trunk. */
+function prune(solid, centre, height) {
+  if (!height) return solid;
+  const T = STRIDE * 3, d = solid.data, keep = solid.mat.map((_, t) => t).filter((t) => {
+    let low = Infinity, out = 0;
+    for (let v = 0; v < 3; v++) { const o = t * T + v * STRIDE; low = Math.min(low, d[o + 1] + centre.y); out = Math.max(out, Math.hypot(d[o] + centre.x, d[o + 2] + centre.z)); }
+    return low > height || out < 0.8;
+  }), data = new Float32Array(keep.length * T);
+  keep.forEach((t, i) => data.set(d.subarray(t * T, t * T + T), i * T));
+  return { data, mat: keep.map((t) => solid.mat[t]) };
 }
 
 /** One drawable geometry per material of a scanned solid. */

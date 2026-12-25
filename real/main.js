@@ -33,14 +33,17 @@ const camera = new THREE.PerspectiveCamera(70, 1, 0.08, 1000);
 const viewScene = new THREE.Scene();
 const viewCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
 loadRoom(renderer, scene).catch(() => {}); // start the big download first; load() reports a failure
+// The photo of the sky holds the sun itself: 70% of the light, and light from a photo casts no shadow.
+// Cap it and give the same energy to the lamp: 4.5 = irradiance facing the sun, measured in the file, as is the direction.
+const SUN = new THREE.Vector3(0.553, 0.743, 0.377), SUN_POWER = 4.5, SKY_CAP = THREE.DataUtils.toHalfFloat(16);
 const skyReady = new HDRLoader().loadAsync('assets/sky.hdr').then((sky) => {
+  const { data } = sky.image;
+  for (let i = 0; i < data.length; i++) if (data[i] > SKY_CAP) data[i] = SKY_CAP; // half floats sort like integers
   sky.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = scene.environment = viewScene.environment = sky;
 });
-scene.environmentIntensity = 0.85;
 
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
-sun.position.set(8, 14, 9);
+const sun = new THREE.DirectionalLight(0xfff0d8, SUN_POWER);
 sun.castShadow = true;
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.02;
@@ -535,7 +538,7 @@ function updateProjectiles(dt) {
 
 // ---------- level ----------
 let world, targetName, physicsReady = false, room = null, city = null, following = false;
-const outside = { sky: null, light: 0.85, exposure: 0.9 };
+const outside = { sky: null, exposure: 1.15 };
 /** The air hides where the world ends. */
 function haze() {
   const town = targetName === 'city', room = targetName === 'room';
@@ -553,10 +556,10 @@ function dress(indoor) {
   scene.backgroundIntensity = indoor ? room.outdoors : 1;
   scene.backgroundRotation.y = indoor ? room.turn : 0;
   scene.environment = viewScene.environment = indoor ? room.environment : outside.sky;
-  scene.environmentIntensity = indoor ? 1 : targetName === 'city' ? 1.35 : outside.light; // light bounces between houses
+  scene.environmentIntensity = !indoor && targetName === 'city' ? 1.3 : 1; // light bounces between houses
   sun.color.set(indoor ? 0xfff6e8 : 0xfff0d8);
-  sun.intensity = indoor ? 18 : 2.6;
-  viewSun.intensity = indoor ? 0.5 : 1.1;
+  sun.intensity = indoor ? 18 : SUN_POWER;
+  viewSun.intensity = indoor ? 0.5 : 3;
   renderer.toneMapping = indoor ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = indoor ? 4 : outside.exposure;
   bloom.strength = indoor ? 0.12 : 0.55;
@@ -611,7 +614,7 @@ async function load(name) {
   sun.target.position.set(0, name === 'room' ? 1.2 : following ? 0 : e * 0.4, 0);
   if (following) sun.target.position.set(model.spawn.x, 0, model.spawn.z);
   if (name === 'room') sun.position.copy(room.sun).multiplyScalar(12).add(sun.target.position);
-  else sun.position.set(0.8, 1.4, 0.9).multiplyScalar(e * 1.5).add(sun.target.position);
+  else sun.position.copy(SUN).multiplyScalar(e * 2.8).add(sun.target.position);
   Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.5, far: e * (following ? 4 : 6) });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = e * 0.002;

@@ -107,11 +107,28 @@ export function dentSolid(solid, centre, dir, radius, depth) {
   return assemble(solid, kept, extra);
 }
 
-/** Convex pieces that together follow a hollow or branching shape (a desk is not its bounding box). */
-export function cells({ data }, size = 0.3) {
+/** The surface with corners closer than `grid` welded: a collision shape with a tenth of the triangles. Corners stay on the real surface. */
+export function weld({ data }, grid) {
+  const ids = new Map(), vertices = [], indices = [], corner = (i) => {
+    const key = `${Math.round(data[i] / grid)},${Math.round(data[i + 1] / grid)},${Math.round(data[i + 2] / grid)}`;
+    let id = ids.get(key);
+    if (id === undefined) { ids.set(key, (id = vertices.length / 3)); vertices.push(data[i], data[i + 1], data[i + 2]); }
+    return id;
+  }, seen = new Set();
+  for (let i = 0; i < data.length; i += STRIDE * 3) {
+    const a = corner(i), b = corner(i + STRIDE), c = corner(i + STRIDE * 2);
+    if (a === b || b === c || c === a) continue;
+    const key = [a, b, c].sort((x, y) => x - y).join();
+    if (!seen.has(key)) { seen.add(key); indices.push(a, b, c); }
+  }
+  return { vertices: Float32Array.from(vertices), indices: Uint32Array.from(indices) };
+}
+
+/** Convex pieces that together follow a hollow or branching shape (a desk is not its bounding box); at most `most` along each side. */
+export function cells({ data }, size = 0.3, most = 4) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < data.length; i += STRIDE) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], data[i + a]); hi[a] = Math.max(hi[a], data[i + a]); }
-  const count = lo.map((v, a) => Math.max(1, Math.min(4, Math.round((hi[a] - v) / size))));
+  const count = lo.map((v, a) => Math.max(1, Math.min(most, Math.round((hi[a] - v) / size))));
   const step = lo.map((v, a) => (hi[a] - v) / count[a] || 1);
   const bins = new Map();
   const drop = (p) => {

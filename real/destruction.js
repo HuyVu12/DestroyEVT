@@ -8,7 +8,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
-import { dentSolid, INSIDE, STRIDE, sortSolid } from './meshcut.js';
+import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
 import { crackEnergy, shardCount, speedOf, penetrate, blast, blastReach, dentDepth } from './physics.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -136,6 +136,11 @@ export class World {
     this.time = 0;
     this.acc = 0;
     this.sleepers = new Map(); // collider handle -> object
+    this.tick = 0;
+    this.names = 0;
+    this.tangled = new Map(); // pair of pieces -> last tick they were inside each other, or -1 once they came apart
+    this.events = new RAPIER.EventQueue(true); // Rapier only asks the hooks when it also has somewhere to put events
+    this.hooks = { filterContactPair: (a, b) => this.untangle(this.byCollider.get(a), this.byCollider.get(b)), filterIntersectionPair: () => true };
     this.total = model.parts.length + (model.objects || []).reduce((n, o) => n + o.count, 0);
     if (model.parts.length) {
       const { links, grounded } = structure(model.parts);
@@ -207,7 +212,7 @@ export class World {
   /** Rapier only sees new colliders after a step. */
   settle() {
     this.world.timestep = 1e-5;
-    this.world.step();
+    this.world.step(this.events, this.hooks);
   }
 
   /**
@@ -241,9 +246,8 @@ export class World {
     const hull = (pts) => RAPIER.ColliderDesc.convexHull(new Float32Array(pts.flat().map((v) => v * shrink)));
     let descs;
     if (piece.solid && piece.standing && !part.soft) {
-      const vertices = new Float32Array(piece.solid.mat.length * 9);
-      for (let i = 0, d = piece.solid.data; i * STRIDE < d.length; i++) vertices.set(d.subarray(i * STRIDE, i * STRIDE + 3), i * 3);
-      descs = [RAPIER.ColliderDesc.trimesh(vertices, Uint32Array.from({ length: vertices.length / 3 }, (_, i) => i))];
+      const { vertices, indices } = standingShape(piece.solid, piece.pts);
+      descs = [RAPIER.ColliderDesc.trimesh(vertices, indices)];
     } else if (piece.solid && piece.gen === 0) descs = part.cells.map(hull);
     else if (piece.gen === 0 && part.s === 'box') descs = [RAPIER.ColliderDesc.cuboid(...part.size.map((v) => (v * s * shrink) / 2))];
     else if (piece.gen === 0 && part.s === 'cyl') descs = [RAPIER.ColliderDesc.cylinder((part.h * s * shrink) / 2, part.rad * s * shrink)];
@@ -251,6 +255,7 @@ export class World {
     this.measure(piece);
     descs = descs.filter(Boolean);
     const def = MATERIALS[piece.mat], small = !piece.standing && Math.max(...piece.ext) < 0.22;
+    if (part.nested) for (const d of descs) d.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     for (const d of descs)
       d.setCollisionGroups(small ? SMALL : BIG).setMass(piece.mass / descs.length).setFriction(0.7).setRestitution(def.bounce ?? 0.12);
     return descs;
@@ -267,6 +272,21 @@ export class World {
       } catch {} // Rapier cannot build a hull from a near-flat shard; drop that shard
     }
     return piece.colliders.length > 0;
+  }
+
+  /**
+   * The parts of a car sit inside each other. Pushing them apart costs a frame each step and looks like a bomb,
+   * so such a pair collides only after it has once come free of each other.
+   */
+  untangle(a, b) {
+    const solid = RAPIER.SolverFlags.COMPUTE_IMPULSE;
+    if (!a?.part.nested || !b?.part.nested || a.owner !== b.owner) return solid;
+    const i = (a.name ??= ++this.names), j = (b.name ??= ++this.names), key = i < j ? i * 1e6 + j : j * 1e6 + i, seen = this.tangled.get(key);
+    if (seen === -1) return solid;
+    const fresh = this.time - Math.max(a.born ?? -9, b.born ?? -9) < STEP * 3; // just let go, or just woken where it lay
+    if (!fresh && (seen === undefined || this.tick - seen > 1)) { this.tangled.set(key, -1); return solid; }
+    this.tangled.set(key, this.tick);
+    return null;
   }
 
   removeCollider(piece) {
@@ -432,7 +452,7 @@ export class World {
       const offset = v3(c).applyQuaternion(quat);
       const p = pos.clone().add(offset);
       const shard = {
-        part: piece.part, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: p, quat: quat.clone(), pts,
+        part: piece.part, owner: piece.owner, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: p, quat: quat.clone(), pts,
         mass: (piece.mass * span(solid)) / bulk, colliders: [],
       };
       if (!this.launch(shard, piece, offset, velocity, burst)) { geo.dispose(); continue; }
@@ -488,7 +508,7 @@ export class World {
       let count = 0;
       for (const { c, solid, pts, share } of shards) {
         const offset = v3(c).applyQuaternion(quat);
-        const shard = { part: piece.part, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, solid, mass: piece.mass * share, colliders: [] };
+        const shard = { part: piece.part, owner: piece.owner, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, solid, mass: piece.mass * share, colliders: [] };
         if (!this.launch(shard, piece, offset, velocity, burst)) continue;
         shard.mesh = new THREE.Mesh(solidGeometry(solid, piece.part.loose), piece.part.loose);
         shard.mesh.castShadow = shard.mesh.receiveShadow = true;
@@ -795,7 +815,8 @@ export class World {
     while (this.acc >= STEP) {
       this.world.timestep = STEP;
       const t0 = performance.now();
-      this.world.step();
+      this.tick++;
+      this.world.step(this.events, this.hooks);
       this.stepCost = performance.now() - t0;
       this.acc -= STEP;
       this.time += STEP;
@@ -862,8 +883,15 @@ export class World {
       else if (o.isMesh) o.geometry.dispose();
     });
     this.geos.forEach((g) => g.dispose());
+    this.events.free();
     this.world.free();
   }
+}
+
+const shapes = new WeakMap(); // twenty cars share one set of solids
+export function standingShape(solid, pts) {
+  if (!shapes.has(solid)) shapes.set(solid, weld(solid, THREE.MathUtils.clamp(Math.cbrt(span(pts)) * 0.02, 0.003, 0.02)));
+  return shapes.get(solid);
 }
 
 const span = (pts) => {
