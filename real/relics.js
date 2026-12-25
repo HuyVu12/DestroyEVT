@@ -329,7 +329,7 @@ export function makeRelics(on) {
   }
 
   // ---------- puffs that fly where they are sent: fire and frost ----------
-  const puffs = Array.from({ length: 120 }, () => ({ s: add(new THREE.Sprite(new THREE.SpriteMaterial({ map: on.soft, depthWrite: false, transparent: true }))), vel: V(), from: new THREE.Color(), to: new THREE.Color(), life: 0 }));
+  const puffs = Array.from({ length: 200 }, () => ({ s: add(new THREE.Sprite(new THREE.SpriteMaterial({ map: on.soft, depthWrite: false, transparent: true }))), vel: V(), from: new THREE.Color(), to: new THREE.Color(), life: 0 }));
   let nextPuff = 0;
   function puff(at, vel, size, grow, life, from, to, k, opacity) {
     const p = puffs[nextPuff++ % puffs.length];
@@ -889,8 +889,13 @@ export function makeRelics(on) {
   }
 
   // ---------- staff of frost, spear: a long spear of ice that pierces and shatters ----------
-  const spearGeo = new THREE.ConeGeometry(0.045, 1.5, 6).rotateX(Math.PI / 2), spearMat = lit(0xffffff, 2.6);
-  const spears = Array.from({ length: 8 }, () => ({ m: add(new THREE.Mesh(spearGeo, spearMat)), busy: false, dir: V(), left: 0, through: 0, done: null, hue: 0 }));
+  // the spear: a shaft 3.6 m long, base at the origin, tip forward; its trail is a band that keeps the last few places
+  const spearGeo = new THREE.ConeGeometry(0.11, 3.6, 8).rotateX(Math.PI / 2).translate(0, 0, 1.8), spearMat = lit(0xffffff, 3.2);
+  const spears = Array.from({ length: 8 }, () => {
+    const trail = new Band(TINT.frost, 14);
+    scene.add(trail.mesh);
+    return { m: add(new THREE.Mesh(spearGeo, spearMat)), trail, hist: [], busy: false, dir: V(), left: 0, through: 0, done: null, hue: 0 };
+  });
   let spearNext = 0;
   function spearFire() {
     if (time < spearNext) return;
@@ -903,29 +908,35 @@ export function makeRelics(on) {
     s.left = 60;
     s.through = 3;
     s.done = new Set();
+    s.hist.length = 0;
     s.m.visible = true;
-    spearMat.color.set(s.hue).multiplyScalar(2.6);
+    spearMat.color.set(s.hue).multiplyScalar(3.2);
+    s.trail.mesh.material.uniforms.color.value.set(s.hue);
     play('glass', { vol: 0.5, rate: 1.4, gap: 0.15 });
     sweep(3000, 1200, 0.15, 0.16, 'triangle');
     loop('wind', 0.22, 2.0);
   }
   function spearEnd(s, at) {
-    s.busy = s.m.visible = false;
+    s.busy = s.m.visible = s.trail.mesh.visible = false;
     if (!at) return;
-    const world = on.world();
-    for (let i = 0; i < 22; i++) chip(at, i % 3 ? 0xd8f6ff : s.hue, rand(0.015, 0.03), rand(3, 8), rand(0.4, 0.8), 6, 9);
-    sprite(at, { color: s.hue, size: 1.4, grow: 2.5, life: 0.25, glow: 3, opacity: 0.7 });
-    on.fx.burst(at.clone(), 1.2, s.hue, 0.3, 1.5);
-    on.glow(at, 90, s.hue);
-    world.chill(at, 2.4);
-    knock(at, 1.6, s.dir, 3000, 4, null, 14);
-    on.shake(0.1);
-    play('glass', { vol: 0.8, rate: 0.8, gap: 0.1 });
-    play('metal', { vol: 0.4, rate: 1.6, gap: 0.1 });
+    const world = on.world(), c = at.clone(), hue = s.hue;
+    // shards fly out, a frost cloud hangs where it broke, a flash and a shockwave go over the ground
+    for (let i = 0; i < 40; i++) chip(c, i % 3 ? 0xeaffff : hue, rand(0.03, 0.06), rand(4, 11), rand(0.5, 1.0), 6, 9);
+    for (let i = 0; i < 5; i++) sprite(c.clone().add(V(rand(-0.6, 0.6), rand(-0.4, 0.6), rand(-0.6, 0.6))), { color: 0xe4f6ff, size: rand(2.6, 3.6), grow: 3, life: rand(0.9, 1.4), speed: 0.5, rise: 0.4, opacity: 0.45 });
+    sprite(c, { color: hue, size: 4.5, grow: 3, life: 0.3, glow: 4, opacity: 0.9 });
+    on.fx.burst(c.clone(), 2.4, hue, 0.5, 2);
+    on.fx.shockwave(c.clone().setY(Math.max(0, c.y - 0.3)), 5, hue);
+    on.glow(c, 170, hue);
+    world.chill(c, 3.5);
+    knock(c, 2.6, s.dir, 6000, 6, null, 24);
+    on.shake(0.35);
+    play('glass', { vol: 1, rate: 0.7, gap: 0.1 });
+    play('metal', { vol: 0.5, rate: 1.4, gap: 0.1 });
+    sweep(1800, 300, 0.45, 0.22, 'noise');
   }
   function spearFly(s, dt) {
     const world = on.world();
-    let step = 70 * dt;
+    let step = 40 * dt;
     const at = s.m.position;
     while (step > 0 && s.busy) {
       const hit = world.raycast(at.clone(), s.dir.clone());
@@ -940,8 +951,14 @@ export function makeRelics(on) {
       at.addScaledVector(s.dir, 0.05);
       if (--s.through < 0) return spearEnd(s, at);
     }
-    if (s.busy) sprite(at, { color: s.hue, size: 0.25, grow: 0.5, life: 0.18, glow: 2.5, opacity: 0.7 });
-    if (s.busy && s.left <= 0) spearEnd(s, null);
+    if (!s.busy) return;
+    // bright glowing trail: the last places, head first, so it is widest at the tip
+    s.hist.push(at.clone());
+    if (s.hist.length > 14) s.hist.shift();
+    if (s.hist.length >= 3) { s.trail.draw([{ points: s.hist.slice().reverse(), width: 0.16, thin: 0 }]); s.trail.mesh.visible = true; }
+    sprite(at, { color: s.hue, size: 1.0, grow: 1.6, life: 0.2, glow: 4, opacity: 0.9 });
+    sprite(at.clone().addScaledVector(s.dir, -0.8), { color: 0xeaffff, size: 0.5, grow: 1.5, life: 0.25, glow: 3, opacity: 0.7 });
+    if (s.left <= 0) spearEnd(s, null);
   }
 
   // ---------- staff of frost, ring: spikes of ice climb out of the ground around the aim ----------
@@ -998,8 +1015,15 @@ export function makeRelics(on) {
   }
 
   // ---------- staff of fire, fireball: a slow ball of fire that blows up where it lands ----------
-  const fireGeo = new THREE.IcosahedronGeometry(0.16, 1), fireMat = lit(0xffffff, 3);
-  const fireballs = Array.from({ length: 6 }, () => ({ m: add(new THREE.Mesh(fireGeo, fireMat)), busy: false, dir: V(), left: 0, hue: 0 }));
+  // core, and a soft halo around it that is part of the same ball
+  const fireGeo = new THREE.IcosahedronGeometry(0.3, 2), fireMat = lit(0xffffff, 3);
+  const haloGeo = new THREE.SphereGeometry(0.42, 14, 10), haloMat = glowing(0xffffff, 1);
+  haloMat.opacity = 0.18;
+  const fireballs = Array.from({ length: 6 }, () => {
+    const m = add(new THREE.Mesh(fireGeo, fireMat));
+    m.add(new THREE.Mesh(haloGeo, haloMat));
+    return { m, busy: false, dir: V(), left: 0, acc: 0, hue: 0 };
+  });
   let fireNext = 0;
   function fireFire(from, at) {
     if (time < fireNext) return;
@@ -1009,7 +1033,9 @@ export function makeRelics(on) {
     f.dir.copy(at).sub(from).normalize();
     f.hue = hexOf('drake');
     f.left = 2.4;
+    f.acc = 0;
     fireMat.color.set(f.hue).multiplyScalar(3);
+    haloMat.color.set(f.hue).multiplyScalar(1.4);
     f.m.visible = true;
     play('swing', { vol: 0.5, rate: 0.55, gap: 0.2 });
     sweep(260, 120, 0.3, 0.2, 'noise');
@@ -1017,23 +1043,35 @@ export function makeRelics(on) {
   }
   function fireBoom(f, at, normal) {
     f.busy = f.m.visible = false;
-    on.explode(at.clone(), 0.3);
-    on.fx.burst(at.clone(), 2.2, f.hue, 0.4, 2);
-    on.ignite(at.clone().addScaledVector(normal || UP, 0.15), 3);
-    on.scorch(at.clone(), normal || UP, 1.4);
-    knock(at, 1.6, f.dir, 3500, 4, null, 16);
-    on.shake(0.3);
-    play('boom', { vol: 0.55, rate: 0.9, wet: 0.6, gap: 0.1 });
-    rumble(0.5);
+    const n = normal || UP, c = at.clone();
+    on.explode(c.clone(), 0.6);
+    on.fx.blow(c.clone(), 2.6, f.hue);
+    on.fx.shockwave(c.clone().setY(Math.max(0, c.y - 0.3)), 6.5, f.hue);
+    on.ignite(c.clone().addScaledVector(n, 0.15), 3);
+    on.scorch(c.clone(), n, 2.2);
+    knock(c, 3.2, f.dir, 7000, 6, null, 30);
+    for (let i = 0; i < 36; i++) chip(c, i % 3 ? 0xffb040 : f.hue, rand(0.03, 0.06), rand(4, 10), rand(0.5, 1.0), 6, 9);
+    sprite(c, { color: 0xfff2c0, size: 5, grow: 2.5, life: 0.2, glow: 9, opacity: 1 });
+    on.glow(c, 240, f.hue);
+    on.shake(0.6);
+    play('boom', { vol: 0.8, rate: 0.8, wet: 0.7, gap: 0.1 });
+    rumble(0.9);
   }
   function fireFly(f, dt) {
-    const world = on.world(), step = 17 * dt, hit = world.raycast(f.m.position.clone(), f.dir.clone());
+    const world = on.world(), step = 13 * dt, hit = world.raycast(f.m.position.clone(), f.dir.clone());
     if (!hit || hit.distance > step) {
       f.m.position.addScaledVector(f.dir, step);
       f.m.rotation.x += dt * 9;
       f.m.rotation.y += dt * 6;
-      sprite(f.m.position, { color: f.hue, size: 0.38, grow: 2, life: 0.25, glow: 3, opacity: 0.7 });
-      if ((f.left -= dt) <= 0) fireBoom(f, f.m.position, null);
+      const at = f.m.position, back = f.dir.clone().multiplyScalar(-1);
+      // the halo, a flame trail that stays behind, and smoke that rises from it
+      sprite(at, { color: f.hue, size: 0.9, grow: 1.5, life: 0.2, glow: 4, opacity: 0.8 });
+      if ((f.acc -= dt) <= 0) {
+        f.acc = 0.035;
+        puff(at.clone().addScaledVector(back, 0.3), V(rand(-0.4, 0.4), rand(0.4, 0.9), rand(-0.4, 0.4)).addScaledVector(back, 1), 0.45, 2.4, 0.4, 0xffd060, f.hue, 2.2, 0.9);
+        puff(at.clone().addScaledVector(back, 0.5), V(rand(-0.3, 0.3), rand(0.6, 1.2), rand(-0.3, 0.3)), 0.5, 4, 1.3, 0x4a4540, 0x1a1816, 0.6, 0.4);
+      }
+      if ((f.left -= dt) <= 0) fireBoom(f, at, null);
       return;
     }
     f.m.position.copy(hit.point);
