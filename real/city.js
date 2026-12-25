@@ -220,7 +220,7 @@ async function build(renderer, scene, camera) {
     for (const s of [1, -1]) {
       for (const t of [-15, 0, 15]) put('lamp', X + t, Z + s * e, s > 0 ? 0 : 2);
       for (const t of [-8, 8]) put('tree', X + t + random(), Z + s * (e - 0.3), any([0, 1, 2, 3]));
-      put('hydrant', X + s * 12, Z + s * e, any([0, 1, 2, 3])); put('bin', X - s * 5, Z + s * (e - 0.1), 0); put('cabinet', X + s * 4, Z + s * (e - 0.1), s > 0 ? 0 : 2);
+      put('hydrant', X + s * 12, Z + s * e, any([0, 1, 2, 3])); put('bin', X - s * 9.6, Z + s * (e - 0.1), 0); put('cabinet', X + s * 6.2, Z + s * (e - 0.1), s > 0 ? 0 : 2);
       put('bench', X - s * 11.8, Z + s * (e - 0.4), s > 0 ? 0 : 2);
       put('tree', X + s * (e - 0.3), Z + 6 * s, any([0, 1, 2, 3]));
     }
@@ -381,7 +381,7 @@ async function build(renderer, scene, camera) {
       name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(placed()),
       show(on) { p.on = on; changed = true; },
       unpack() {
-        const at = placed(), id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
+        const at = p.lie ? p.lie(placed()) : placed(), id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
         q.setFromRotationMatrix(at); // where it is now: what drives has moved
         const swap = (list) => (k.paint ? list.map((m) => (m === white ? near[p.colour] : m)) : list);
         const parts = k.parts.map((part) => {
@@ -434,7 +434,7 @@ async function build(renderer, scene, camera) {
       const driving = life.reset();
       return {
         parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], statics, scale: 1, shadow: 46, follow: true,
-        spawn: { x: 28, z: PITCH / 2 + 2, aimX: 0, aimY: 13, aimZ: 0 },
+        spawn: { x: PITCH - BLOCK / 2 + 1.6, z: 14, aimX: 0, aimY: 13, aimZ: 0 }, // on the pavement, out of the traffic
         vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),
       };

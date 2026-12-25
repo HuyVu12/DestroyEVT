@@ -454,7 +454,7 @@ export function makeRelics(on) {
   function swingBack(dt) {
     const h = thrown;
     h.t += dt / h.time;
-    const k = Math.min(1, h.t), end = h.back ? on.muzzle() : h.to;
+    const k = Math.min(1, Math.max(0, h.t)), end = h.back ? on.muzzle() : h.to; // below 0 while it still sticks where it struck
     flying.position.lerpVectors(h.from, end, h.back ? k * k : k);
     if (!h.back) flying.position.y += Math.sin(k * Math.PI) * 0.4;
     else flying.position.addScaledVector(V(-(end.z - h.from.z), 0, end.x - h.from.x).normalize(), Math.sin(k * Math.PI) * 2);

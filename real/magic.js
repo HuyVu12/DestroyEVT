@@ -126,8 +126,9 @@ export function createMagic(on) {
   const tailGeo = new THREE.CylinderGeometry(0.12, 1.05, 1, 20, 8, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   { const { uv, position } = tailGeo.attributes; for (let i = 0; i < uv.count; i++) uv.setY(i, position.getZ(i)); }
   const looks = [[new THREE.SphereGeometry(1, 20, 14), headMaterial(0), tailMaterial(0xff5a12)], [rockGeo, headMaterial(1), tailMaterial(0xff3a08)]];
-  const comets = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1].map((rock) => {
-    const [geo, head, tail] = looks[rock], c = { rock, busy: false, head: add(new THREE.Mesh(geo, head)), tail: add(new THREE.Mesh(tailGeo, tail)) };
+  // 2: a rock kept for the meteor spell's great one, which the small ones before it must not use up
+  const comets = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2].map((rock) => {
+    const [geo, head, tail] = looks[Math.min(rock, 1)], c = { rock, busy: false, head: add(new THREE.Mesh(geo, head)), tail: add(new THREE.Mesh(tailGeo, tail)) };
     return c;
   });
 
@@ -350,7 +351,7 @@ export function createMagic(on) {
       const slant = V(rand(-1, 1), 0, rand(-1, 1)).normalize();
       const drop = (spot, size, tnt) => {
         const from = inside ? spot.clone().addScaledVector(UP, high - 0.2) : spot.clone().addScaledVector(UP, 62).addScaledVector(slant, 34);
-        comet(1, from, spot, size, inside ? 9 : 62, (at, hit) => {
+        comet(size > 1 ? 2 : 1, from, spot, size, inside ? 9 : 62, (at, hit) => {
           on.explode(at, tnt);
           burst(at, 2.5 + size * 4, 0xff7a30, 0.3, 0.8);
           if (size > 0.3) on.ignite(at, size > 1 ? 9 : 5);
@@ -559,10 +560,11 @@ export function createMagic(on) {
     },
 
     shock({ eye, dir, big }) {
-      const from = eye.clone().addScaledVector(dir, 0.6);
-      burst(from, 13 * big ** 0.7, color.shock, 0.55, 1.5);
-      blow(from, big, color.shock);
-      wait(0.07, () => burst(from, 9 * big ** 0.7, 0xffffff, 0.45, 0.7));
+      // a gathered one shows further out: right at the eye its light would hide everything
+      const from = eye.clone().addScaledVector(dir, 0.6), seen = eye.clone().addScaledVector(dir, 0.6 + (big - 1) * 5);
+      burst(seen, 13 * big ** 0.5, color.shock, 0.55, 1.5);
+      blow(eye.clone().addScaledVector(dir, 15), big, color.shock);
+      wait(0.07, () => burst(seen, 9 * big ** 0.5, 0xffffff, 0.45, 0.7));
       on.world().gust(from, dir, 14 * big ** 0.6, 0.55 - (big - 1) * 0.2, 2600 * big ** 1.3, Math.round(160 * big ** 2));
       on.shake(0.85);
       play('boom', { vol: 1.1, rate: 0.85, wet: 1 });

@@ -33,27 +33,49 @@ function pole(transformer) {
 /** A step-through motorbike, facing +z. */
 function bike() {
   const { parts, box, cyl, hull } = kit(), coat = { coat: true }; // painted: each bike has its own colour
-  /** A side view [[z, y]] given thickness. */
-  const side = (m, profile, half, x = 0, extra) => hull(m, [x - half, x + half].flatMap((u) => profile.map(([z, y]) => [u, y, z])), extra);
-  for (const z of [0.64, -0.62]) { cyl('rubber', 0, 0.28, z, 0.28, 0.09, 'x', 18); cyl('chrome', 0, 0.28, z, 0.15, 0.1, 'x', 12); cyl('steelDark', 0, 0.28, z, 0.05, 0.16, 'x', 8); }
-  box('steelDark', 0, 0.31, 0.02, 0.19, 0.19, 0.42); // engine
-  side('white', [[-0.86, 0.66], [-0.5, 0.5], [-0.16, 0.44], [0.04, 0.6], [-0.06, 0.74], [-0.8, 0.77]], 0.115, 0, coat); // body under the seat
-  box('white', 0, 0.3, 0.26, 0.26, 0.07, 0.34, coat); // foot board
-  side('white', [[0.38, 0.3], [0.5, 0.32], [0.58, 0.9], [0.45, 0.95]], 0.17, 0, coat); // leg shield
-  side('white', [[0.42, 0.93], [0.61, 0.9], [0.57, 1.07], [0.44, 1.08]], 0.13, 0, coat); // headlamp housing
-  side('white', [[0.4, 0.55], [0.64, 0.62], [0.9, 0.46], [0.86, 0.43], [0.64, 0.56]], 0.06, 0, coat); // front mudguard
-  box('headlight', 0, 0.98, 0.612, 0.13, 0.085, 0.035);
-  box('leather', 0, 0.8, -0.36, 0.2, 0.075, 0.68, { round: 0.03 });
-  cyl('blackPlastic', 0, 1.08, 0.47, 0.021, 0.64, 'x', 8);
-  for (const s of [-1, 1]) {
-    cyl('chrome', s * 0.26, 1.15, 0.46, 0.007, 0.13, 'y', 6);
-    box('chrome', s * 0.27, 1.23, 0.46, 0.1, 0.055, 0.015);
-    side('chrome', [[0.62, 0.28], [0.67, 0.28], [0.53, 0.94], [0.48, 0.94]], 0.016, s * 0.075); // fork
-    side('steelDark', [[-0.62, 0.26], [-0.62, 0.31], [-0.38, 0.62], [-0.33, 0.6]], 0.012, s * 0.09); // rear spring
+  /** A side view [[z, y]] given thickness, its edges rounded off. */
+  const side = (m, profile, half, x = 0, extra) => {
+    const cz = profile.reduce((a, q) => a + q[0], 0) / profile.length, cy = profile.reduce((a, q) => a + q[1], 0) / profile.length;
+    return hull(m, [[-1, 0.72], [-0.62, 1], [0.62, 1], [1, 0.72]].flatMap(([u, k]) => profile.map(([z, y]) => [x + u * half, cy + (y - cy) * k, cz + (z - cz) * k])), extra);
+  };
+  for (const z of [0.63, -0.6]) {
+    cyl('rubber', 0, 0.28, z, 0.28, 0.085, 'x', 24);
+    cyl('chrome', 0, 0.28, z, 0.19, 0.09, 'x', 24);
+    cyl('steelDark', 0, 0.28, z, 0.163, 0.096, 'x', 24);
+    for (const a of [0, 1.05, 2.1]) box('chrome', 0, 0.28, z, 0.104, 0.022, 0.34, { r: [a, 0, 0], sharp: true });
+    cyl('chrome', 0, 0.28, z, 0.045, 0.17, 'x', 10);
   }
-  cyl('chrome', 0.15, 0.27, -0.47, 0.045, 0.66, 'z', 10);
-  box('tailLight', 0, 0.69, -0.87, 0.11, 0.06, 0.03);
-  box('white', 0, 0.55, -0.9, 0.17, 0.12, 0.012);
+  box('steelDark', 0, 0.32, 0.01, 0.2, 0.18, 0.36, { round: 0.05 }); // engine
+  cyl('chrome', 0.11, 0.31, -0.02, 0.085, 0.035, 'x', 16);
+  // the body under the seat, swelling towards the tail
+  side('white', [[-0.93, 0.7], [-0.72, 0.56], [-0.42, 0.46], [-0.16, 0.45], [0.02, 0.58], [-0.02, 0.72], [-0.3, 0.76], [-0.84, 0.79]], 0.13, 0, coat);
+  for (const s of [-1, 1]) box('chrome', s * 0.131, 0.64, -0.42, 0.006, 0.022, 0.5);
+  box('blackPlastic', 0, 0.31, 0.25, 0.28, 0.05, 0.32, { round: 0.015 }); // foot board
+  side('white', [[0.36, 0.3], [0.48, 0.3], [0.56, 0.62], [0.57, 0.86], [0.5, 0.97], [0.44, 0.9], [0.4, 0.6]], 0.17, 0, coat); // leg shield
+  side('blackPlastic', [[0.37, 0.4], [0.41, 0.42], [0.46, 0.84], [0.42, 0.86]], 0.11); // glove box behind it
+  side('white', [[0.4, 0.96], [0.5, 0.91], [0.64, 0.95], [0.62, 1.04], [0.5, 1.12], [0.41, 1.09]], 0.12, 0, coat); // handlebar cowl
+  cyl('chrome', 0, 1.005, 0.632, 0.062, 0.02, 'z', 18);
+  cyl('headlight', 0, 1.005, 0.642, 0.052, 0.012, 'z', 18);
+  side('white', [[0.36, 0.5], [0.45, 0.6], [0.64, 0.62], [0.86, 0.52], [0.93, 0.42], [0.82, 0.47], [0.64, 0.555], [0.47, 0.53]], 0.07, 0, coat); // front mudguard
+  side('leather', [[-0.74, 0.79], [-0.7, 0.85], [-0.36, 0.86], [-0.14, 0.83], [0, 0.73], [-0.1, 0.72], [-0.68, 0.76]], 0.11); // saddle
+  cyl('steelDark', 0, 1.085, 0.47, 0.016, 0.6, 'x', 10);
+  for (const s of [-1, 1]) {
+    cyl('rubber', s * 0.32, 1.085, 0.47, 0.024, 0.11, 'x', 10); // grips
+    cyl('steelDark', s * 0.2, 1.17, 0.47, 0.006, 0.14, 'y', 6, { r: [0, 0, -s * 0.45] });
+    cyl('blackPlastic', s * 0.235, 1.235, 0.47, 0.048, 0.025, 'z', 14); // mirrors
+    cyl('chrome', s * 0.235, 1.235, 0.455, 0.036, 0.006, 'z', 14);
+    box('tailLight', s * 0.105, 1.0, 0.565, 0.035, 0.035, 0.05, { tint: 0xffa21a }); // turn signals
+    side('chrome', [[0.62, 0.26], [0.66, 0.29], [0.52, 0.93], [0.48, 0.91]], 0.018, s * 0.075); // fork
+    side('steelDark', [[-0.63, 0.27], [-0.57, 0.29], [-0.36, 0.6], [-0.42, 0.61]], 0.016, s * 0.095); // rear spring
+    cyl('chrome', s * 0.085, 0.86, -0.82, 0.011, 0.22, 'z', 8); // rack
+  }
+  cyl('chrome', 0, 0.86, -0.93, 0.011, 0.19, 'x', 8);
+  cyl('chrome', 0.15, 0.29, -0.55, 0.05, 0.56, 'z', 14, { r: [1.64, 0, 0] });
+  cyl('steelDark', 0.15, 0.27, -0.84, 0.035, 0.06, 'z', 12);
+  cyl('steelDark', 0.14, 0.34, -0.12, 0.018, 0.36, 'z', 8, { r: [1.75, 0, 0] });
+  box('tailLight', 0, 0.71, -0.93, 0.12, 0.055, 0.035, { round: 0.012 });
+  box('white', 0, 0.56, -0.93, 0.17, 0.12, 0.012);
+  side('white', [[-0.93, 0.5], [-0.8, 0.56], [-0.66, 0.6], [-0.66, 0.56], [-0.8, 0.51]], 0.07, 0, coat); // rear mudguard
   return parts.map((p) => Object.assign(p, { nested: true, weld: 0.03 }));
 }
 
@@ -134,7 +156,7 @@ export function streetPlan(put, random, BLOCK, PITCH, KERB) {
   for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
     const X = bx * PITCH, Z = bz * PITCH;
     for (const s of [1, -1]) {
-      for (const t of [-18, -3.5, 11.5]) put(n++ % 5 === 2 ? 'poleT' : 'pole', X + t, Z + s * (BLOCK / 2 - 0.35), 1);
+      for (const t of [-17.4, -2.5, 10.4]) put(n++ % 5 === 2 ? 'poleT' : 'pole', X + s * t, Z + s * (BLOCK / 2 - 0.35), 1); // between lamps, trees and the rest
       const park = (t, many) => { for (let i = 0; i < many; i++) if (random() < 0.85) put('bike', X + t + i * 0.78, Z + s * (BLOCK / 2 - 2.1 + random() * 0.15), s > 0 ? 0 : 2, KERB, BIKE_PAINT[Math.floor(random() * 3)]); };
       park(s * 2.2, 4);
       park(-s * 14.6, 3);
@@ -229,42 +251,65 @@ function wiring(objects, plan, group) {
 }
 
 // ---------- traffic ----------
-/** Someone on a motorbike: shirt apart, since its colour differs from rider to rider. */
-function riderGeometry() {
-  const tinted = (g, color) => {
-    const c = new THREE.Color(color);
-    g = g.index ? g.toNonIndexed() : g;
-    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
-    return g;
-  };
-  const limb = (from, to, r, color) => {
-    const way = V(...to).sub(V(...from)), g = new THREE.CapsuleGeometry(r, way.length(), 3, 8);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), way.clone().normalize()));
-    g.translate(...V(...from).addScaledVector(way, 0.5).toArray());
-    return tinted(g, color);
-  };
-  const shirt = [limb([0, 0.95, -0.27], [0, 1.36, -0.12], 0.15, 0xffffff)];
-  const rest = [
-    tinted(new THREE.SphereGeometry(0.115, 14, 10).translate(0, 1.66, -0.04), 0xd99a72),
-    tinted(new THREE.SphereGeometry(0.138, 14, 10, 0, 6.3, 0, 1.75).translate(0, 1.69, -0.06), 0xe8e4da),
-  ];
+const tinted = (g, color) => {
+  const c = new THREE.Color(color);
+  g = g.index ? g.toNonIndexed() : g;
+  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+  return g;
+};
+const limb = (from, to, r, color) => {
+  const way = V(...to).sub(V(...from)), g = new THREE.CapsuleGeometry(r, way.length(), 4, 10);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), way.clone().normalize()));
+  g.translate(...V(...from).addScaledVector(way, 0.5).toArray());
+  return tinted(g, color);
+};
+const ball = (r, x, y, z, color, sx = 1, sy = 1, sz = 1) => tinted(new THREE.SphereGeometry(r, 16, 12).scale(sx, sy, sz).translate(x, y, z), color);
+const SKIN = 0xc98a62, PANTS = 0x2b3446, SHOE = 0x17181c;
+/** A head with eyes and the cloth mask everyone rides in. */
+const head = (y, z) => [
+  ball(0.108, 0, y, z, SKIN, 0.95, 1.08, 1),
+  ball(0.093, 0, y - 0.035, z + 0.028, 0x6f7681, 1.04, 0.72, 1),
+  ...[-1, 1].map((s) => ball(0.014, s * 0.037, y + 0.022, z + 0.103, 0x1a1210)),
+  limb([0, y - 0.19, z - 0.01], [0, y - 0.09, z], 0.045, SKIN),
+];
+/** A person on the saddle, or on their feet; the shirt apart, its colour differs from one to the next. */
+function personGeometry() {
+  const seated = { shirt: [limb([0, 0.97, -0.28], [0, 1.34, -0.14], 0.14, 0xffffff), ball(0.16, 0, 1.3, -0.15, 0xffffff, 1.2, 0.75, 0.85)], rest: head(1.58, -0.05) };
+  const standing = { shirt: [limb([0, 0.98, 0], [0, 1.3, 0], 0.14, 0xffffff), ball(0.16, 0, 1.3, 0, 0xffffff, 1.2, 0.75, 0.85)], rest: [...head(1.64, 0), ball(0.145, 0, 0.94, 0, PANTS, 1.05, 0.75, 0.8)] };
   for (const s of [-1, 1]) {
-    shirt.push(limb([s * 0.17, 1.35, -0.12], [s * 0.25, 1.17, 0.12], 0.05, 0xffffff));
-    rest.push(limb([s * 0.25, 1.17, 0.12], [s * 0.27, 1.09, 0.44], 0.038, 0xd99a72));
-    rest.push(limb([s * 0.1, 0.9, -0.28], [s * 0.15, 0.84, 0.16], 0.075, 0x2b3446), limb([s * 0.15, 0.84, 0.16], [s * 0.13, 0.4, 0.3], 0.058, 0x2b3446));
+    seated.shirt.push(limb([s * 0.19, 1.32, -0.14], [s * 0.26, 1.13, 0.1], 0.055, 0xffffff), limb([s * 0.26, 1.13, 0.1], [s * 0.29, 1.09, 0.36], 0.042, 0xffffff));
+    seated.rest.push(
+      ball(0.045, s * 0.305, 1.085, 0.45, SKIN, 1, 0.8, 1.2), limb([s * 0.29, 1.09, 0.36], [s * 0.3, 1.085, 0.43], 0.03, SKIN),
+      limb([s * 0.1, 0.92, -0.3], [s * 0.15, 0.86, 0.12], 0.08, PANTS), limb([s * 0.15, 0.86, 0.12], [s * 0.12, 0.45, 0.24], 0.062, PANTS),
+      limb([s * 0.12, 0.39, 0.22], [s * 0.12, 0.38, 0.36], 0.048, SHOE),
+    );
+    standing.shirt.push(limb([s * 0.21, 1.32, 0], [s * 0.27, 1.08, 0], 0.055, 0xffffff), limb([s * 0.27, 1.08, 0], [s * 0.29, 0.9, 0.04], 0.042, 0xffffff));
+    standing.rest.push(ball(0.045, s * 0.295, 0.82, 0.06, SKIN, 0.9, 1.2, 1));
   }
-  return { shirt: mergeGeometries(shirt), rest: mergeGeometries(rest) };
+  const merge = (o) => ({ shirt: mergeGeometries(o.shirt), rest: mergeGeometries(o.rest) });
+  // one leg, hanging from the hip
+  const leg = mergeGeometries([limb([0, -0.02, 0], [0, -0.44, 0.02], 0.078, PANTS), limb([0, -0.44, 0.02], [0, -0.84, 0], 0.06, PANTS), limb([0, -0.89, -0.03], [0, -0.89, 0.11], 0.048, SHOE)]);
+  // the helmet sits about the middle of the head
+  const helmet = mergeGeometries([
+    tinted(new THREE.SphereGeometry(0.138, 18, 12, 0, 6.3, 0, 1.72).translate(0, 0.022, -0.012), 0xffffff),
+    tinted(new THREE.TorusGeometry(0.134, 0.012, 6, 24).rotateX(1.72).translate(0, 0.01, -0.012), 0x55585e),
+  ]);
+  return { seated: merge(seated), standing: merge(standing), leg, helmet };
 }
 
 function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
   const ROADS = [-1.5, -0.5, 0.5, 1.5], SHIRTS = [0xc0392b, 0x2471a3, 0xf4f4f0, 0x2e7d52, 0x6c3483, 0xd9a514, 0x3a3f47, 0xe58fb0];
+  const HELMET = [0xf1eee6, 0xc0392b, 0x2471a3, 0xf4b8c8, 0x25282d, 0xe9c46a];
   const list = [];
   const make = (name, i, of) => {
     const lane = (i * 5 + (name === 'car' ? 0 : 3)) % 16, axis = lane < 8 ? 'x' : 'z', road = ROADS[(lane >> 1) % 4] * PITCH, dir = lane % 2 ? 1 : -1;
     const p = { name, x: 0, y: 0, z: 0, turn: 0, colour: name === 'car' ? i % paints.length : BIKE_PAINT[i % 3], at: new THREE.Matrix4() };
     const tint = name === 'car' ? paints[p.colour] : new THREE.Color(p.colour);
-    const v = { name, p, tint, axis, road, dir, off: name === 'car' ? 2.25 : 1.6 + (i % 3) * 0.5, start: -HALF + ((i + 0.37) / of) * HALF * 2, cruise: name === 'car' ? rand(4.5, 6.5) : rand(4.5, 8), shirt: SHIRTS[i % SHIRTS.length] };
+    const v = { name, p, tint, axis, road, dir, lane: name === 'car' ? 2.25 : 1.6 + (i % 3) * 0.5, helmet: HELMET[i % HELMET.length], start: -HALF + ((i + 0.37) / of) * HALF * 2, cruise: name === 'car' ? rand(4.5, 6.5) : rand(4.5, 8), shirt: SHIRTS[i % SHIRTS.length] };
     v.object = objectOf(p);
+    // with no one on it, a bike that is hit goes over on its side
+    if (name !== 'car') p.lie = (at) => at.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0.19, 0)).multiply(new THREE.Matrix4().makeRotationZ(i % 2 ? 1.36 : -1.36));
     v.object.traffic = true;
     v.object.show = (on) => { v.on = on; };
     const size = kinds[name].box.getSize(V());
@@ -289,15 +334,19 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
       return mesh;
     });
   }
-  const bikes = list.filter((v) => v.name !== 'car'), body = riderGeometry(), cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-  const riders = [body.shirt, body.rest].map((g) => {
-    const mesh = new THREE.InstancedMesh(g, cloth, bikes.length);
-    for (let i = 0; i < bikes.length; i++) mesh.setColorAt(i, new THREE.Color(1, 1, 1));
+  const body = personGeometry(), cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), shell = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.2 });
+  const instanced = (g, m, n) => {
+    const mesh = new THREE.InstancedMesh(g, m, n);
+    for (let i = 0; i < n; i++) mesh.setColorAt(i, new THREE.Color(1, 1, 1));
     mesh.frustumCulled = false;
+    mesh.count = 0;
     group.add(mesh);
     return mesh;
-  });
-  // a soft shadow under each, instead of redrawing the sun's shadows every frame
+  };
+  const riding = [instanced(body.seated.shirt, cloth, MOTOS), instanced(body.seated.rest, cloth, MOTOS)];
+  const afoot = [instanced(body.standing.shirt, cloth, MOTOS), instanced(body.standing.rest, cloth, MOTOS)];
+  const legs = instanced(body.leg, cloth, MOTOS * 2), helmets = instanced(body.helmet, shell, MOTOS * 2);
+    // a soft shadow under each, instead of redrawing the sun's shadows every frame
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
   const bg = blob.getContext('2d'), grad = bg.createRadialGradient(32, 32, 4, 32, 32, 32);
@@ -315,27 +364,88 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
     // keep to the right of the road
     p.x = axis === 'x' ? v.u : road - dir * off;
     p.z = axis === 'x' ? road + dir * off : v.u;
-    const yaw = axis === 'x' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI;
+    const yaw = (axis === 'x' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI) - v.steer;
     p.at.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, yaw), one);
     p.turn = (yaw / Math.PI) * 2;
     v.object.box.copy(kinds[v.name].box).applyMatrix4(p.at);
   }
+
+  // whoever is knocked off their bike picks themselves up and makes off to the pavement
+  const fallen = [], euler = new THREE.Euler(), body4 = new THREE.Matrix4(), part = new THREE.Matrix4(), turn = new THREE.Quaternion();
+  function unseat(v) {
+    v.ridden = false;
+    const heading = V(v.axis === 'x' ? v.dir : 0, 0, v.axis === 'z' ? v.dir : 0), side = V(-heading.z, 0, heading.x);
+    fallen.push({
+      t: 0, down: 0, shirt: v.shirt, helmet: v.helmet, at: V(v.p.x, 0.4, v.p.z),
+      vel: heading.clone().multiplyScalar(v.speed * 0.5).addScaledVector(side, rand(-2.5, 2.5)).setY(rand(3.5, 5)),
+      spin: rand(5, 9) * (Math.random() < 0.5 ? -1 : 1), tip: 0, yaw: Math.atan2(heading.x, heading.z),
+      // the nearer kerb
+      goal: v.axis === 'x' ? V(v.p.x + rand(-4, 4), 0, v.road + v.dir * 8.2) : V(v.road - v.dir * 8.2, 0, v.p.z + rand(-4, 4)),
+    });
+    if (fallen.length > MOTOS) fallen.shift();
+  }
+  function fall(dt) {
+    for (let i = fallen.length - 1; i >= 0; i--) {
+      const f = fallen[i];
+      f.t += dt;
+      if (f.vel) { // through the air
+        f.vel.y -= 9.8 * dt;
+        f.at.addScaledVector(f.vel, dt);
+        f.tip += f.spin * dt;
+        if (f.at.y <= 0.14 && f.vel.y < 0) { f.at.y = 0.14; f.vel = null; f.tip = -1.5; f.t = 0; play('hit', { vol: 0.25, rate: 0.7 }); }
+      } else if (f.t < 1.1) f.tip = -1.5; // flat on their back
+      else if (f.t < 1.6) { f.tip = -1.5 * (1 - (f.t - 1.1) / 0.5); f.at.y = 0.14 * (1 - (f.t - 1.1) / 0.5); }
+      else {
+        const dx = f.goal.x - f.at.x, dz = f.goal.z - f.at.z, left = Math.hypot(dx, dz);
+        f.tip = 0.14;
+        f.yaw = Math.atan2(dx, dz);
+        const step = Math.min(left, 4.2 * dt);
+        if (left > 0.05) { f.at.x += (dx / left) * step; f.at.z += (dz / left) * step; }
+        else f.down += dt;
+        f.at.y = Math.max(0, f.at.z === f.goal.z && f.at.x === f.goal.x ? 0.15 : 0) + Math.abs(Math.sin(f.t * 11)) * 0.06;
+        if (f.down > 0.6) fallen.splice(i, 1);
+      }
+    }
+  }
+
   function show() {
     const used = {};
-    let rider = 0;
+    let riders = 0, helmeted = 0;
     list.forEach((v, i) => {
       const moving = v.on && !v.object.awake;
-      if (v.name !== 'car') { for (const r of riders) r.setMatrixAt(rider, moving ? v.p.at : none); riders[0].setColorAt(rider, color.set(v.shirt)); rider++; }
       shade.setMatrixAt(i, moving ? m.copy(v.p.at).multiply(size.makeScale(v.name === 'car' ? 2.8 : 1.1, 1, v.name === 'car' ? 5.6 : 2.4).setPosition(0, 0.02, 0)) : none);
       if (!moving) return;
+      if (v.name !== 'car') {
+        for (const r of riding) r.setMatrixAt(riders, v.p.at);
+        riding[0].setColorAt(riders, color.set(v.shirt));
+        riders++;
+        helmets.setMatrixAt(helmeted, m.copy(v.p.at).multiply(part.makeTranslation(0, 1.58, -0.05)));
+        helmets.setColorAt(helmeted++, color.set(v.helmet));
+      }
       const n = (used[v.name] = (used[v.name] || 0) + 1) - 1;
       for (const mesh of draw[v.name]) {
         mesh.setMatrixAt(n, v.p.at);
         if (mesh.userData.tinted) mesh.setColorAt(n, v.tint);
       }
     });
+    fallen.forEach((f, i) => {
+      const running = !f.vel && f.t >= 1.6, swing = running ? Math.sin(f.t * 11) * 0.8 : f.vel ? 0.5 : 0.08;
+      // tumbling and lying turn about the hips
+      body4.compose(pos.set(f.at.x, f.at.y, f.at.z), q.setFromEuler(euler.set(0, f.yaw, 0)), one);
+      const hips = f.vel || f.t < 1.6 ? 0.9 * Math.min(1, Math.abs(f.tip)) : 0;
+      body4.multiply(part.makeTranslation(0, 0.9 - hips, 0)).multiply(m.makeRotationFromQuaternion(turn.setFromEuler(euler.set(f.tip, 0, 0)))).multiply(part.makeTranslation(0, -0.9, 0));
+      for (const x of afoot) x.setMatrixAt(i, body4);
+      afoot[0].setColorAt(i, color.set(f.shirt));
+      for (const s of [-1, 1]) legs.setMatrixAt(i * 2 + (s > 0), m.copy(body4).multiply(part.compose(pos.set(s * 0.1, 0.92, 0), turn.setFromEuler(euler.set(s * swing, 0, 0)), one)));
+      helmets.setMatrixAt(helmeted, m.copy(body4).multiply(part.makeTranslation(0, 1.64, 0)));
+      helmets.setColorAt(helmeted++, color.set(f.helmet));
+    });
+    for (const r of riding) r.count = riders;
+    for (const x of afoot) x.count = fallen.length;
+    legs.count = fallen.length * 2;
+    helmets.count = helmeted;
     for (const name in draw) for (const mesh of draw[name]) { mesh.count = used[name] || 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
-    for (const x of [...riders, shade]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
+    for (const x of [...riding, ...afoot, legs, helmets, shade]) { x.instanceMatrix.needsUpdate = true; if (x.instanceColor) x.instanceColor.needsUpdate = true; }
   }
 
   let honk = 3;
@@ -345,13 +455,17 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
     reset() {
       let car = 0, moto = 0;
       const out = [];
+      fallen.length = 0;
       for (const v of list) {
         v.u = v.start;
         v.speed = v.cruise;
-        v.wait = v.look = 0;
+        v.wait = v.look = v.steer = 0;
+        v.off = v.target = v.lane;
         v.clear = true;
+        v.honked = false;
         const taking = v.name === 'car' ? car++ < Math.round(CARS * gfx.cars) : moto++ < Math.round(MOTOS * gfx.cars);
         v.on = false;
+        v.ridden = taking && v.name !== 'car';
         place(v);
         if (taking) out.push(v.object);
       }
@@ -363,11 +477,27 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
       honk -= dt;
       for (const v of list) {
         const o = v.object;
+        if (o.awake && v.ridden) unseat(v);
         if (!v.on || o.awake || !o.collider) continue;
         heading.set(v.axis === 'x' ? v.dir : 0, 0, v.axis === 'z' ? v.dir : 0);
-        // a person on the road ahead is waited for
-        eyeAhead.copy(eye).sub(pos.set(v.p.x, eye.y, v.p.z));
-        const ahead = eyeAhead.dot(heading), person = ahead > 0 && ahead < v.front + 5 && eyeAhead.lengthSq() - ahead * ahead < 3 && eye.y < 4;
+        // a person on the road ahead: a car waits for them, a motorbike weaves round
+        const ahead = eyeAhead.copy(eye).sub(pos.set(v.p.x, eye.y, v.p.z)).dot(heading);
+        const across = (v.axis === 'x' ? eye.z - v.road : v.road - eye.x) * v.dir; // where they stand, measured like `off`
+        let person = false, weaving = false;
+        if (eye.y < 4 && ahead > 0 && ahead < v.front + 8 && across > -1 && across < 7) {
+          if (v.name === 'car') person = ahead < v.front + 5 && Math.abs(across - v.off) < 1.7;
+          else {
+            if (Math.abs(across - v.target) < 1.6) {
+              v.target = across + (v.lane >= across ? 1.7 : -1.7);
+              if (v.target < 0.4 || v.target > 5.8) v.target = across + (v.lane >= across ? -1.7 : 1.7);
+            }
+            weaving = Math.abs(across - v.off) < 1.2;
+            person = weaving && ahead < v.front + 1.6;
+          }
+        } else v.target = v.lane;
+        const shift = THREE.MathUtils.clamp(v.target - v.off, -2.6 * dt, 2.6 * dt) * Math.min(1, v.speed / 3);
+        v.off += shift;
+        v.steer += ((dt > 0 && v.speed > 0.5 ? Math.atan(shift / dt / v.speed) : 0) - v.steer) * Math.min(1, dt * 8);
         if ((v.look -= dt) <= 0) {
           v.look = 0.18 + Math.random() * 0.06;
           const hit = world.raycast(V(v.p.x, 0.55, v.p.z).addScaledVector(heading, v.front + 0.3), heading.clone(), true);
@@ -376,8 +506,10 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
         }
         const go = v.clear && !person;
         v.wait = go ? Math.max(0, v.wait - dt * 0.5) : v.wait + dt;
-        v.speed += ((go ? v.cruise : 0) - v.speed) * Math.min(1, dt * (go ? 1.2 : 7));
-        if (person && honk <= 0 && v.wait > 0.4) { honk = 1.2; sweep(520, 510, 0.22, 0.16, 'square'); sweep(660, 650, 0.22, 0.12, 'square', 0.02); }
+        v.speed += ((go ? v.cruise * (weaving ? 0.45 : 1) : 0) - v.speed) * Math.min(1, dt * (go ? 1.2 : 7));
+        // one toot at whoever is in the way, not for as long as they stay
+        if (!person && !weaving) v.honked = false;
+        else if (!v.honked && honk <= 0) { v.honked = true; honk = 2.5; sweep(520, 510, 0.2, 0.14, 'square'); sweep(660, 650, 0.2, 0.1, 'square', 0.02); }
         v.u += v.speed * v.dir * dt;
         if (v.u * v.dir > HALF + 4) v.u = -v.dir * (HALF + 4);
         place(v);
@@ -388,6 +520,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
         const d = Math.hypot(v.p.x - eye.x, v.p.z - eye.z);
         if (v.name !== 'car' && d < near) { near = d; pitch = 0.6 + v.speed / 9; }
       }
+      fall(dt);
       show();
       if (near < 30) loop('bike', 0.22 * (1 - near / 30), pitch);
       loop('city', 0.09, 1);
