@@ -6,7 +6,7 @@
 //
 // Only one wheel is on screen at a time; the DOM and <style> are created once.
 
-const MAX_ITEMS = 17;
+const MAX_ITEMS = 26;
 const DEAD = 0.18;        // virtual pointer length (in radii) that keeps the highlight
 const OUTER_FROM = 0.61;  // pointer length from which the outer ring is used
 

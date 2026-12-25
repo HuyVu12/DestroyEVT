@@ -1051,6 +1051,7 @@ const ui = makeUi({
     pick: (name) => pick(name),
     take: (name) => choose(name),
     turn: (i) => turnTo(i),
+    choose: () => openWheel(),
     pause: (now) => { if (now) wheel.close(); paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
     resume: (byHand) => { if (byHand && !touchDevice) lockPointer(); },
   },
@@ -1175,6 +1176,7 @@ function pick(name) {
   muzzleSprite.visible = false;
   unwind();
   ui.hold('weapons', name);
+  showMagic();
 }
 const MODE_MARKS = { wand: ['ray', 'nova', 'float'], zap: ['bolt', 'hole', 'storm'], frost: ['ice', 'swords', 'shock'], drake: ['dragon', 'fire', 'volcano'] }, modeIcons = {};
 // Taking a thing that holds more than one magic asks which: the game slows to a crawl while you choose.
@@ -1186,6 +1188,7 @@ const wheel = makeWheel({
       relics.setMode(weapon, MODES[weapon].findIndex((m) => m.id === id));
       const mode = MODES[weapon][relics.mode(weapon)];
       ui.say(mode.name, mode.color);
+      showMagic();
     }
     sweep(700, 2100, 0.25, 0.2, 'sine');
     play('step', { vol: 0.2, rate: 2 });
@@ -1199,6 +1202,11 @@ function magicChoices() {
   if (!modes) return null;
   const items = modes.map((m, i) => ({ ...m, icon: (modeIcons[m.color + i] ??= emblem(MODE_MARKS[weapon][i], m.color)) }));
   return { title: ITEMS[weapon][0], items, current: modes[relics.mode(weapon)].id };
+}
+/** The belt shows what is set in the thing in hand. */
+function showMagic() {
+  const choices = magicChoices();
+  ui.badge(choices && choices.items.find((i) => i.id === choices.current));
 }
 function openWheel() {
   const choices = magicChoices();
@@ -1221,6 +1229,7 @@ function turnTo(i) {
   if (to !== spell) { views.book.show(to, i > spell ? 1 : -1); sweep(2600, 700, 0.22, 0.25); play('step', { vol: 0.12, rate: 1.9 }); }
   spell = to;
   ui.hold('spells', SPELLS[spell].id);
+  showMagic();
 }
 /** On to the next page among the spells that were taken along. */
 const leaf = (by) => turnTo(SPELLS.findIndex((s) => s.id === ui.next('spells', by)));

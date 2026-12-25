@@ -94,7 +94,7 @@
   .card.spells[aria-pressed="true"] { background: color-mix(in srgb, var(--tone) 13%, #1c1b23); box-shadow: inset 0 0 0 2px var(--tone); }
   .tick:not(:empty) { position: absolute; right: 8px; top: 8px; min-width: 21px; padding: 5px 0; text-align: center; font: 800 11px/1 system-ui, sans-serif; color: #1d1403; background: var(--amber); border-radius: 5px; }
   .card.spells .tick:not(:empty) { background: var(--tone); }
-  #spell-side.idle .cards, #packed-spells.idle { opacity: .45; }
+  #spell-side.idle .cards { opacity: .45; }
   #spell-side:not(.idle) .note { visibility: hidden; }
   .note { margin-top: 9px; font-size: 13px; color: var(--dim); }
   #packed { position: sticky; bottom: -24px; display: flex; align-items: center; justify-content: center; gap: 12px 26px; margin-top: 18px; padding: 12px 0 16px; background: linear-gradient(transparent, #14171b 16px); }
@@ -102,7 +102,7 @@
   #packed { flex-wrap: wrap; }
   #packed .place { background: #2c3037; }
   #packed .place.weapons { width: 68px; height: 46px; }
-  #packed .place.spells { background: #211f2a; }
+  #packed-spells { display: none; } /* too many to line up; the cards carry a tick */
   #packed .place:not(:has(img)) { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
   #packed .place[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
 
@@ -171,7 +171,6 @@
     .card.spells img { height: 44px; }
     #packed { flex-wrap: wrap; gap: 8px; padding-top: 22px; }
     #packed p { order: -1; width: 100%; min-height: 0; justify-content: center; text-align: center; }
-    #packed-spells { display: none; }
     #packed-weapons { flex-wrap: wrap; }
     #packed .place.weapons { width: calc((100vw - 32px - 4 * 5px) / 5); height: 40px; }
     #places { grid-template-columns: repeat(2, 1fr); }
@@ -224,7 +223,7 @@
 
 <div id="belt">
   <div id="held" aria-live="polite"></div>
-  <div class="row" id="spells" aria-label="Phép mang theo" role="group" hidden></div>
+  <div class="row" id="spells" aria-label="Phép đang chọn" role="group" hidden></div>
   <div class="row" id="weapons" aria-label="Đồ mang theo" role="group">
     <button id="open-bag" class="place" data-open="bag" aria-label="Kho đồ"><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM9 4.8V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v.8M6 14h12M12 14v3"/></svg><span class="key">Tab</span></button>
   </div>
@@ -234,7 +233,7 @@
   <header><h1 id="bag-title">Kho đồ</h1><button class="main push" data-close>Xong<kbd class="mouse">Tab</kbd></button></header>
   <div class="cols">
     <section><h2>Vũ khí<small>mang tối đa 9</small></h2><div class="cards" id="store-weapons"></div></section>
-    <section id="spell-side"><h2>Phép<small>mang tối đa 7</small></h2><div class="cards" id="store-spells"></div><p class="note">Mang theo Sách phép thì mới dùng được phép.</p></section>
+    <section id="spell-side"><h2>Phép<small>mang bao nhiêu cũng được</small></h2><div class="cards" id="store-spells"></div><p class="note">Mang theo Sách phép thì mới dùng được phép.</p></section>
   </div>
   <div id="packed"><p id="bag-note" role="status">Bấm để mang theo hoặc cất lại. Hết chỗ thì món mới thay món đang cầm.</p><div class="row" id="packed-weapons"></div><div class="row" id="packed-spells"></div></div>
 </dialog>

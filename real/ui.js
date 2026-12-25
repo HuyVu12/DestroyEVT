@@ -27,9 +27,9 @@ export const ITEMS = {
   drake: ['Trượng rồng', 'Giữ để khè lửa'],
   gauntlet: ['Găng trọng lực', 'Giữ để hút, thả để ném'],
 };
-const ROOM = { weapons: 9, spells: 7 };
+const ROOM = { weapons: 9, spells: SPELLS.length }; // every spell may come along: the wheel holds them all
 const ALL = { weapons: Object.keys(ITEMS), spells: SPELLS.map((s) => s.id) };
-const FIRST = { weapons: ['hammer', 'rifle', 'bazooka', 'grenade', 'book', 'minigun', 'launcher', 'laser', 'chainsaw'], spells: ['fire', 'hole', 'meteor', 'bolt', 'ice', 'storm', 'shock'] };
+const FIRST = { weapons: ['hammer', 'rifle', 'bazooka', 'grenade', 'book', 'minigun', 'launcher', 'laser', 'chainsaw'], spells: SPELLS.map((s) => s.id) };
 
 const NOTES = {
   fire: 'Quả cầu lửa nổ to', hole: 'Hút mọi thứ rồi nén nổ', meteor: 'Đá trời rơi xuống', bolt: 'Sét đánh lan', ice: 'Gai băng trồi lên',
@@ -43,7 +43,7 @@ const marks = {};
 const pictureOf = (kind, id) => (kind === 'weapons' ? `assets/ui/${id}.webp` : (marks[id] ??= emblem(id, tone(id))));
 
 /**
- * `on`: take(weapon) from the belt, pick(weapon), turn(spell number), pause(on), resume(byHand), click(). `saved` holds what was carried last time.
+ * `on`: take(weapon) from the belt, pick(weapon), choose() the spell, pause(on), resume(byHand), click(). `saved` holds what was carried last time.
  * Returned `carried` is what may be used right now; empty places are null.
  */
 export function makeUi({ saved, save, on }) {
@@ -71,17 +71,27 @@ export function makeUi({ saved, save, on }) {
   // ---------- belt ----------
   const belts = { weapons: $('weapons'), spells: $('spells') }, bagButton = $('open-bag');
   function drawBelt() {
-    for (const kind in belts) {
-      belts[kind].querySelectorAll('.place:not(#open-bag)').forEach((b) => b.remove());
-      const list = carried[kind].map((id, i) => {
-        if (!id) return null;
-        const b = place(kind, id, kind === 'weapons' ? i + 1 : '', () => (kind === 'weapons' ? on.take(id) : on.turn(ALL.spells.indexOf(id))));
-        b.dataset.id = id;
-        b.setAttribute('aria-pressed', id === now[kind]);
-        return b;
-      }).filter(Boolean);
-      if (kind === 'weapons') bagButton.before(...list); else belts[kind].append(...list);
-    }
+    belts.weapons.querySelectorAll('.place:not(#open-bag)').forEach((b) => b.remove());
+    bagButton.before(...carried.weapons.map((id, i) => {
+      if (!id) return null;
+      const b = place('weapons', id, i + 1, () => on.take(id));
+      b.dataset.id = id;
+      b.setAttribute('aria-pressed', id === now.weapons);
+      return b;
+    }).filter(Boolean));
+  }
+  /** Above the belt: the one magic set in the thing in hand; pressing it asks which. `item` as for the wheel, or null. */
+  function badge(item) {
+    belts.spells.hidden = !item;
+    if (!item) return void belts.spells.replaceChildren();
+    const b = el('button', 'place spells', `<img src="${item.icon}" alt="" draggable="false">`);
+    b.type = 'button';
+    b.dataset.id = item.id;
+    b.setAttribute('aria-label', `Đổi phép: ${item.name}`);
+    b.setAttribute('aria-pressed', 'true');
+    b.style.setProperty('--tone', item.color);
+    b.addEventListener('click', () => { on.click(); on.choose(); b.blur(); });
+    belts.spells.replaceChildren(b);
   }
   let fading = 0;
   /** Name what was just chosen, for a moment. */
@@ -95,8 +105,7 @@ export function makeUi({ saved, save, on }) {
   }
   function hold(kind, id) {
     now[kind] = id;
-    for (const b of belts[kind].querySelectorAll('.place:not(#open-bag)')) b.setAttribute('aria-pressed', b.dataset.id === id);
-    if (kind === 'weapons') belts.spells.hidden = id !== 'book';
+    if (kind === 'weapons') for (const b of belts.weapons.querySelectorAll('.place:not(#open-bag)')) b.setAttribute('aria-pressed', b.dataset.id === id);
     const spell = (kind === 'spells' || id === 'book') && now.spells;
     flash(spell ? nameOf('spells', now.spells) : nameOf(kind, id), spell ? tone(now.spells) : '');
   }
@@ -192,5 +201,5 @@ export function makeUi({ saved, save, on }) {
   /** The spells taken along, as choices for the wheel. */
   const spellChoices = () => carried.spells.filter(Boolean).map((id) => ({ id, name: nameOf('spells', id), desc: NOTES[id], color: tone(id), icon: pictureOf('spells', id) }));
   drawBelt();
-  return { carried, spellChoices, say: flash, hold, open, close, next, isOpen: (name) => (name ? panels[name].open : !!opened()) };
+  return { carried, spellChoices, say: flash, badge, hold, open, close, next, isOpen: (name) => (name ? panels[name].open : !!opened()) };
 }
