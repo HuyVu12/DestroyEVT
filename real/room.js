@@ -51,10 +51,12 @@ function bakedMaterial(source, probe, lightMap) {
     let light;
     if (shell) {
       // where furniture has left, blend to the light of the empty room
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFloor;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFloor;\nattribute vec4 chart;\nvarying vec4 vChart;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        vChart = chart;
         vFloor = vec2( ( position.x - ${BOUNDS.x[0].toFixed(2)} ) / ${(BOUNDS.x[1] - BOUNDS.x[0]).toFixed(2)}, ( position.z - ${BOUNDS.z[0].toFixed(2)} ) / ${(BOUNDS.z[1] - BOUNDS.z[0]).toFixed(2)} );`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vFloor;\nuniform sampler2D gone, empty;');
-      light = `vec3 baked = mix( texture2D( lightMap, vLightMapUv ).rgb, texture2D( empty, vLightMapUv ).rgb, texture2D( gone, vFloor ).r );`;
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vFloor;\nvarying vec4 vChart;\nuniform sampler2D gone, empty;');
+      light = `vec2 spot = clamp( vLightMapUv, vChart.xy, vChart.zw );
+      vec3 baked = mix( texture2D( lightMap, spot ).rgb, texture2D( empty, spot ).rgb, texture2D( gone, vFloor ).r );`;
     } else {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 baked;\ncentroid varying vec3 vBaked;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked = baked;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\ncentroid varying vec3 vBaked;');
@@ -85,6 +87,28 @@ export function unpacked(geometry) {
     g.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
   }
   return g;
+}
+
+/** The bake is noisy along the rim of every patch of the light map: remember the inner bounds of each patch, the shader stays inside them. */
+function chartBounds(g, rim) {
+  const uv = g.attributes.uv1, ix = g.index.array, root = Int32Array.from({ length: uv.count }, (_, i) => i), same = new Map();
+  const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+  for (let i = 0; i < uv.count; i++) {
+    const key = Math.round(uv.getX(i) * 8192) + ',' + Math.round(uv.getY(i) * 8192);
+    if (same.has(key)) root[find(i)] = find(same.get(key)); else same.set(key, i);
+  }
+  for (let t = 0; t < ix.length; t += 3) { root[find(ix[t])] = find(ix[t + 1]); root[find(ix[t + 1])] = find(ix[t + 2]); }
+  const charts = new Map();
+  for (let i = 0; i < uv.count; i++) {
+    const r = find(i), b = charts.get(r) || [1, 1, 0, 0], u = uv.getX(i), v = uv.getY(i);
+    charts.set(r, [Math.min(b[0], u), Math.min(b[1], v), Math.max(b[2], u), Math.max(b[3], v)]);
+  }
+  const out = new Float32Array(uv.count * 4);
+  for (let i = 0; i < uv.count; i++) {
+    const [u0, v0, u1, v1] = charts.get(find(i)), eu = Math.min(rim, (u1 - u0) * 0.2), ev = Math.min(rim, (v1 - v0) * 0.2);
+    out.set([u0 + eu, v0 + ev, u1 - eu, v1 - ev], i * 4);
+  }
+  g.setAttribute('chart', new THREE.BufferAttribute(out, 4));
 }
 
 /** Interleave a mesh into one solid, positions relative to its centre. */
@@ -165,6 +189,7 @@ async function build(renderer, scene) {
     const key = m.uuid + isShell;
     if (!baked.has(key)) {
       if (plain[m.name]) m.setValues(plain[m.name]);
+      if (/picture.*glass/.test(m.name)) Object.assign(m, { map: null, metalnessMap: null, roughnessMap: null, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.08, depthWrite: false }); // the scan stores the pane as opaque
       if (m.name === 'curtain') m.side = THREE.DoubleSide;
       m.vertexColors = false;
       baked.set(key, bakedMaterial(m, PROBE, isShell && lightRoom));
@@ -179,6 +204,7 @@ async function build(renderer, scene) {
       const g = unpacked(o.geometry).applyMatrix4(o.matrixWorld);
       const flat = !g.attributes.color; // floor, walls, ceiling, rug; frames and door carry their light in the vertices
       if (!flat) g.setAttribute('baked', g.attributes.color);
+      if (flat) chartBounds(g, 4.5 / 1024);
       const mesh = new THREE.Mesh(g, bake(o.material, flat));
       mesh.receiveShadow = true;
       mesh.castShadow = !/floor|rug/.test(name);
@@ -191,22 +217,25 @@ async function build(renderer, scene) {
     if (!things.has(name)) things.set(name, []);
     things.get(name).push(o);
   }
-  // solid blocks around the room: single walls would let sun and sky through along their edges
-  const casing = new THREE.MeshBasicMaterial({ color: 0x3a3631 });
+  // Solid blocks around the room: single walls would let sun and sky through along their edges.
+  // What stops the sun reaches 2 cm into the room and is itself never drawn; what is drawn stays just behind the walls.
+  const casing = new THREE.MeshBasicMaterial({ color: 0x3a3631 }), shade = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.FrontSide }); // front: what is inside the block is dark too
   const [x0, x1] = BOUNDS.x, [z0, z1] = BOUNDS.z, sill = 0.9, top = 2.35, h = 2.7, t = 0.5;
-  const block = (ax, bx, ay, by, az, bz) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bx - ax, by - ay, bz - az), casing);
+  const block = (material, ax, bx, ay, by, az, bz) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(bx - ax, by - ay, bz - az), material);
     m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
-    m.castShadow = true;
+    m.castShadow = material === shade;
     shell.add(m);
   };
-  block(x0 - t, x1 + t, h + 0.01, h + t, z0 - t, z1 + t);
-  block(x0 - t, x1 + t, -0.1, h + t, z0 - t, z0 - 0.01);
-  block(x0 - t, x1 + t, -0.1, h + t, z1 + 0.01, z1 + t);
-  block(x1 + 0.01, x1 + t, -0.1, h + t, z0 - t, z1 + t);
-  block(x0 - 0.23, x0 - 0.01, 0, sill - 0.01, z0, z1);
-  block(x0 - 0.23, x0 - 0.01, top + 0.01, h + t, z0, z1);
-  for (const [a, b] of [[z0, -1.76], [-0.34, 0.44], [1.86, z1]]) block(x0 - 0.23, x0 - 0.01, sill, top, a, b);
+  for (const [m, e] of [[casing, 0.01], [shade, -0.02]]) { // e: distance from the wall
+    block(m, x0 - t, x1 + t, h + e, h + t, z0 - t, z1 + t);
+    block(m, x0 - t, x1 + t, -0.1, h + t, z1 + e, z1 + t);
+    block(m, x0 - 0.23, x0 - e, 0, sill - 0.01, z0, z1);
+    block(m, x0 - 0.23, x0 - e, top + 0.01, h + t, z0, z1);
+    for (const [a, b] of [[z0, -1.76], [-0.34, 0.44], [1.86, z1]]) block(m, x0 - 0.23, x0 - e, sill, top, a, b);
+  }
+  block(casing, x0 - t, x1 + t, -0.1, h + t, z0 - t, z0 - 0.01);
+  block(casing, x1 + 0.01, x1 + t, -0.1, h + t, z0 - t, z1 + t);
   scene.add(shell);
 
   const parts = [];
