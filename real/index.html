@@ -23,6 +23,10 @@
   #cross::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid rgb(255 255 255 / .9); border-radius: 50%; box-shadow: 0 0 4px #000; }
   #cross::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff5a36; border-radius: 50%; }
   .playing #cross::before { opacity: 0; }
+  #cross i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--c, #fff) calc(var(--p, 0) * 1turn), rgb(255 255 255 / .16) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); opacity: 0; }
+  #cross.charging i { opacity: 1; }
+  #cross.full i { filter: drop-shadow(0 0 6px var(--c)) brightness(1.5); animation: pulse .24s ease-in-out infinite alternate; }
+  @keyframes pulse { to { transform: scale(1.14); } }
   #hud { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; width: 168px; margin-left: -84px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000c; pointer-events: none; }
   #meter { height: 4px; margin-top: 6px; background: rgb(0 0 0 / .45); border-radius: 2px; overflow: hidden; }
   #fill { height: 100%; width: 0; background: var(--amber); }
@@ -37,8 +41,8 @@
   #belt { position: fixed; bottom: var(--low); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
   #held { font-size: 15px; font-weight: 700; text-shadow: 0 1px 5px #000, 0 0 2px #000; opacity: 0; transition: opacity .35s; }
   #held.shown { opacity: 1; transition-duration: .08s; }
-  .row { display: flex; gap: 6px; }
-  .place { position: relative; display: grid; place-items: center; flex: none; width: 92px; height: 56px; background: rgb(46 50 56 / .62); border-radius: 7px; pointer-events: auto; transition: background .12s, transform .12s; }
+  .row { display: flex; justify-content: center; gap: 6px; }
+  .place { position: relative; display: grid; place-items: center; flex: none; width: min(92px, calc((100vw - 144px) / 9)); height: 56px; background: rgb(46 50 56 / .62); border-radius: 7px; pointer-events: auto; transition: background .12s, transform .12s; }
   .place img { width: 100%; height: 100%; object-fit: contain; padding: 7px 8px 5px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
   .place .key { position: absolute; left: 6px; top: 6px; color: rgb(255 255 255 / .75); text-shadow: 0 1px 2px #000; }
   .place:hover { background: rgb(74 79 87 / .78); }
@@ -88,7 +92,9 @@
   .note { margin-top: 9px; font-size: 13px; color: var(--dim); }
   #packed { position: sticky; bottom: -24px; display: flex; align-items: center; justify-content: center; gap: 12px 26px; margin-top: 18px; padding: 12px 0 16px; background: linear-gradient(transparent, #14171b 16px); }
   #packed p { width: 250px; min-height: 38px; display: flex; align-items: center; font-size: 13px; color: var(--dim); }
+  #packed { flex-wrap: wrap; }
   #packed .place { background: #2c3037; }
+  #packed .place.weapons { width: 68px; height: 46px; }
   #packed .place.spells { background: #211f2a; }
   #packed .place:not(:has(img)) { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
   #packed .place[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
@@ -143,10 +149,12 @@
   }
   @media (max-width: 640px) {
     :root { --low: max(10px, env(safe-area-inset-bottom)); }
-    .place { width: calc((100vw - 16px - 5 * 5px) / 6); max-width: 92px; height: 50px; }
+    #weapons { display: grid; grid-template-columns: repeat(5, auto); gap: 5px; }
+    .place { width: calc((100vw - 16px - 4 * 5px) / 5); max-width: 72px; height: 44px; }
     .place img { padding: 5px 4px; }
     .row { gap: 5px; }
-    #open-bag { width: calc((100vw - 16px - 5 * 5px) / 6); max-width: 56px; }
+    #open-bag { width: auto; max-width: none; }
+    #stick { bottom: calc(var(--low) + 126px); } #fire { bottom: calc(var(--low) + 132px); } #use { bottom: calc(var(--low) + 178px); } #jump { bottom: calc(var(--low) + 224px); }
     dialog h1 { font-size: 24px; }
     #store-weapons { grid-template-columns: repeat(3, 1fr); }
     .card { padding: 6px 8px 8px; }
@@ -158,15 +166,17 @@
     #packed { flex-wrap: wrap; gap: 8px; padding-top: 22px; }
     #packed p { order: -1; width: 100%; min-height: 0; justify-content: center; text-align: center; }
     #packed-spells { display: none; }
-    #packed .place.weapons { width: calc((100vw - 32px - 4 * 5px) / 5); }
+    #packed-weapons { flex-wrap: wrap; }
+    #packed .place.weapons { width: calc((100vw - 32px - 4 * 5px) / 5); height: 40px; }
     #places { grid-template-columns: repeat(2, 1fr); }
     #menu footer { flex-wrap: wrap; }
   }
   @media (max-height: 480px) {
     :root { --low: max(8px, env(safe-area-inset-bottom)); }
-    .place { width: 64px; height: 44px; }
-    .place img { padding: 5px; }
-    #open-bag { width: 44px; }
+    #weapons { display: grid; grid-template-columns: repeat(5, auto); gap: 4px; }
+    .place { width: 56px; height: 38px; }
+    .place img { padding: 4px; }
+    #open-bag { width: auto; }
     #stick { bottom: 20px; } #fire { bottom: 20px; } #jump { bottom: 112px; } #use { bottom: 66px; }
     #tip { top: calc(50% + 30px); }
     dialog header { margin-bottom: 12px; }
@@ -197,7 +207,7 @@
 </head>
 <body>
 <div id="loading"><b>Đập Cho Đã</b><i></i><span id="status" role="status">Đang tải căn phòng...</span></div>
-<div id="cross" aria-hidden="true"></div>
+<div id="cross" aria-hidden="true"><i></i></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
 <div id="hud" hidden><div id="score" aria-live="polite"></div><div id="meter"><div id="fill"></div></div></div>
 <button id="open-menu" data-open="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -214,8 +224,8 @@
 <dialog id="bag" aria-labelledby="bag-title">
   <header><h1 id="bag-title">Kho đồ</h1><button class="main push" data-close>Xong<kbd class="mouse">Tab</kbd></button></header>
   <div class="cols">
-    <section><h2>Vũ khí<small>mang tối đa 5</small></h2><div class="cards" id="store-weapons"></div></section>
-    <section id="spell-side"><h2>Phép<small>mang tối đa 4</small></h2><div class="cards" id="store-spells"></div><p class="note">Mang theo Sách phép thì mới dùng được phép.</p></section>
+    <section><h2>Vũ khí<small>mang tối đa 9</small></h2><div class="cards" id="store-weapons"></div></section>
+    <section id="spell-side"><h2>Phép<small>mang tối đa 7</small></h2><div class="cards" id="store-spells"></div><p class="note">Mang theo Sách phép thì mới dùng được phép.</p></section>
   </div>
   <div id="packed"><p id="bag-note" role="status">Bấm để mang theo hoặc cất lại. Hết chỗ thì món mới thay món đang cầm.</p><div class="row" id="packed-weapons"></div><div class="row" id="packed-spells"></div></div>
 </dialog>
@@ -240,8 +250,8 @@
   </div>
   <div id="keys" class="mouse">
     <span><kbd>W A S D</kbd>Đi</span><span><kbd>Shift</kbd>Chạy</span><span><kbd>Space</kbd>Nhảy</span><span><kbd>C</kbd>Ngồi</span>
-    <span><kbd>1 - 5</kbd>Đổi đồ</span><span><kbd>Q</kbd>Món vừa dùng</span><span><kbd>Tab</kbd>Kho đồ</span><span><kbd>E</kbd>Cầm vật, bấm chuột để ném</span>
-    <span><kbd>Chuột phải</kbd>Ngắm, hoặc đổi phép</span><span><kbd>F</kbd>Đổi phép</span><span><kbd>R</kbd>Dựng lại</span><span><kbd>M</kbd>Âm thanh</span>
+    <span><kbd>1 - 9</kbd>Đổi đồ</span><span><kbd>Q</kbd>Món vừa dùng</span><span><kbd>Tab</kbd>Kho đồ</span><span><kbd>E</kbd>Cầm vật, bấm chuột để ném</span>
+    <span><kbd>Giữ chuột</kbd>Tích chiêu phép</span><span><kbd>Chuột phải</kbd>Ngắm, hoặc đổi phép</span><span><kbd>F</kbd>Đổi phép</span><span><kbd>R</kbd>Dựng lại</span><span><kbd>M</kbd>Âm thanh</span>
   </div>
   <footer><button class="side" data-open="bag">Kho đồ</button><a class="side" href="../voxel/">Bản khối vuông</a></footer>
 </dialog>

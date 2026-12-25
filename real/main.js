@@ -287,7 +287,7 @@ brickImage.onload = () => {
 };
 brickImage.src = 'assets/brick_col.jpg';
 const decals = [];
-let surfaceNormal = null, trauma = 0, freeze = 0, flare = 0;
+let surfaceNormal = null, trauma = 0, freeze = 0, flare = 0, punch = 0;
 const lampColor = new THREE.Color();
 /** The one lamp all effects share: a second one would make every shader more expensive. */
 function glow(at, power, color = 0xffa640) {
@@ -308,6 +308,8 @@ const magic = createMagic({
   indoors: () => targetName === 'room',
   shake: (n) => (trauma = Math.max(trauma, n)),
   flare: (n) => (flare = calm ? 0 : Math.max(flare, n)),
+  freeze: (s) => (freeze = calm ? 0 : Math.max(freeze, s)), // the picture stands for a moment
+  punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)), // and jumps back
 });
 
 // ---------- burning propellant ----------
@@ -418,7 +420,7 @@ const WEAPONS = {
   shotgun: { every: 0.85, pose: [0.18, -0.2, -0.58], kick: 0.13, ammo: 'shotgun' },
   bazooka: { every: 1.1, pose: [0.27, -0.25, -0.55], kick: 0.1 },
   grenade: { every: 0.8, pose: [0.24, -0.2, -0.55] },
-  book: { every: 0.5, pose: [0.03, -0.2, -0.56] },
+  book: { every: 0.5, pose: [0.03, -0.2, -0.56], charge: 1.4 }, // charge: seconds of holding to full strength
   minigun: { every: 0.033, pose: [0.22, -0.3, -0.5], kick: 0.012, auto: true, ammo: 'rifle', spin: 0.5 }, // spin: seconds to full speed
   launcher: { every: 0.42, pose: [0.19, -0.2, -0.52], kick: 0.09 },
   laser: { every: 0.05, pose: [0.17, -0.19, -0.5], auto: true, spin: 0.22, hold: true },
@@ -504,7 +506,7 @@ function bullet(ndc, arm) {
 let materials;
 const fxColor = (piece) => materials[piece.mat].dust;
 
-function fire() {
+function fire(level = 0) {
   const w = WEAPONS[weapon], view = views[weapon];
   sinceShot = 0;
   if (weapon === 'hammer') {
@@ -519,8 +521,9 @@ function fire() {
     viewFlash.color.copy(view.tint);
     viewFlash.intensity = 1;
     for (let i = 0; i < 8; i++) chip(muzzleWorld(), SPELLS[spell].color, 0.006, 2, 0.4, 5, 1);
-    magic.cast(SPELLS[spell].id, muzzleWorld(), camera.position.clone(), ray.ray.direction.clone());
-    cooldown = SPELLS[spell].every;
+    magic.cast(SPELLS[spell].id, muzzleWorld(), camera.position.clone(), ray.ray.direction.clone(), 1 + 1.5 * level);
+    if (level > 0.3) released(level);
+    cooldown = SPELLS[spell].every * (1 + level);
     return;
   }
   if (weapon === 'laser') return burnBeam();
@@ -657,6 +660,57 @@ function saw() {
   play(solid.sheet ? 'metal' : solid.sound, { vol: 0.3, rate: 1.9, gap: 0.09 });
   trauma = Math.max(trauma, 0.24);
 }
+// ---------- charging ----------
+// Holding the button gathers power; letting go releases it. A quick click is the plain thing.
+const orb = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, blending: THREE.AdditiveBlending, depthTest: false }));
+orb.visible = false;
+viewScene.add(orb);
+const cross = $('cross'), orbColor = new THREE.Color();
+let held = 0, brimming = false;
+const levelOf = (w) => THREE.MathUtils.clamp((held - 0.18) / w.charge, 0, 1);
+/** What the gathered power looks and sounds like, in the colour of what is in hand. */
+function gather(dt, w) {
+  const level = held > 0.18 ? levelOf(w) : 0, view = views[weapon];
+  cross.classList.toggle('charging', level > 0);
+  cross.classList.toggle('full', level >= 1);
+  orb.visible = level > 0;
+  if (!level) return void (brimming = false);
+  const hex = weapon === 'book' ? SPELLS[spell].color : view.tint.getHex();
+  cross.style.setProperty('--p', level);
+  cross.style.setProperty('--c', '#' + orbColor.set(hex).getHexString());
+  view.group.updateMatrixWorld();
+  orb.position.copy(view.group.localToWorld(view.muzzle.clone()));
+  orb.scale.setScalar((0.04 + 0.17 * level) * (1 + 0.12 * Math.sin(clockTime * (14 + 20 * level))));
+  orb.material.color.set(hex).multiplyScalar(1.5 + 4 * level);
+  orb.material.rotation = clockTime * 5;
+  viewFlash.position.copy(orb.position);
+  viewFlash.color.set(hex);
+  viewFlash.intensity = 0.3 + 1.6 * level;
+  loop('charge', 0.1 + 0.3 * level, 0.7 + 1.4 * level);
+  if (level > 0.25) glow(muzzleWorld(), 14 * level, hex);
+  trauma = Math.max(trauma, 0.16 * level);
+  if (Math.random() < dt * (10 + 40 * level)) chip(muzzleWorld(), hex, 0.004 + 0.005 * level, 1 + level, 0.3, 5, -2);
+  if (level >= 1 && !brimming) {
+    brimming = true;
+    sweep(900, 1800, 0.25, 0.3, 'sine');
+    sweep(1350, 2700, 0.35, 0.18, 'triangle', 0.05);
+  }
+}
+function released(level) {
+  trauma = Math.max(trauma, 0.3 + 0.5 * level);
+  kick.pitch += 0.02 + 0.03 * level;
+  flare = calm ? 0 : Math.max(flare, 0.25 * level);
+  play('boom', { vol: 0.5 + 0.6 * level, rate: 1.3 - 0.5 * level, wet: 1 });
+  sweep(2400, 120, 0.35 + 0.4 * level, 0.5 * level);
+  if (level >= 1) rumble(0.8);
+}
+/** Nothing gathered is left over: another weapon, another place, a panel on top. */
+function unwind() {
+  held = 0;
+  orb.visible = brimming = false;
+  cross.classList.remove('charging', 'full');
+}
+
 /** What keeps running between the ticks: motors, the beam itself, charges with their clocks. */
 function updateTools(dt, trigger) {
   const w = WEAPONS[weapon], view = views[weapon];
@@ -852,6 +906,7 @@ async function load(name) {
   player.spawn(world, model.spawn);
   decals.splice(0).forEach((x) => scene.remove(x.d));
   magic.clear();
+  unwind();
   for (const p of sprites) p.s.visible = false; // smoke of the old place
   chips.splice(0).forEach((c) => scene.remove(c.m));
   [...shots.splice(0), ...grenades.splice(0), ...charges.splice(0)].forEach((x) => scene.remove(x.m));
@@ -863,7 +918,7 @@ async function load(name) {
   Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.5, far: e * (following ? 4 : 6) });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = e * 0.002;
-  trauma = freeze = 0;
+  trauma = freeze = punch = 0;
   shadowState = -1;
   for (const b of document.querySelectorAll('[data-target]')) b.setAttribute('aria-pressed', b.dataset.target === name);
   shownScore = -1;
@@ -928,7 +983,7 @@ const ui = makeUi({
     click: () => { initAudio(); play('step', { vol: 0.12, rate: 1.7, wet: 0 }); },
     pick: (name) => pick(name),
     turn: (i) => turnTo(i),
-    pause: (now) => { paused = now; firing = queued = zooming = false; drags.clear(); },
+    pause: (now) => { paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
     resume: (byHand) => { if (byHand && !touchDevice) lockPointer(); },
   },
 });
@@ -996,7 +1051,7 @@ const release = (e) => {
 };
 addEventListener('pointerup', release);
 addEventListener('pointercancel', release);
-addEventListener('blur', () => { firing = queued = false; drags.clear(); });
+addEventListener('blur', () => { firing = queued = false; drags.clear(); unwind(); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // on-screen joystick and buttons
@@ -1048,6 +1103,7 @@ function pick(name) {
   drawn = 0;
   pendingSwing = null;
   muzzleSprite.visible = false;
+  unwind();
   ui.hold('weapons', name);
 }
 /** Turn the book to spell `i`. */
@@ -1180,7 +1236,8 @@ function frame(real) {
   kick.back -= back;
   player.update(real, world); // you keep walking through hit-stop
   zoom += ((zooming ? 1.7 : 1) - zoom) * (1 - Math.exp(-real * 14));
-  const wide = (camera.aspect < 1 ? 82 : 70) + tuck * 5, fov = (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / zoom) * 180) / Math.PI;
+  punch *= Math.exp(-real * 6);
+  const wide = (camera.aspect < 1 ? 82 : 70) + tuck * 5 + punch, fov = (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / zoom) * 180) / Math.PI;
   if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();
 
@@ -1202,7 +1259,17 @@ function frame(real) {
   const w = WEAPONS[weapon];
   const trigger = (firing || queued) && !world.held;
   updateTools(dt, trigger && (w.auto || w.hold));
-  if (cooldown <= 0 && w.spin && trigger && power < 0.75) { if (!firing) queued = power > 0; } // still getting up to speed
+  if (w.charge) {
+    if (firing && !world.held && cooldown <= 0) { held += dt; queued = false; }
+    else if (!firing && (held > 0 || queued) && cooldown <= 0) {
+      const level = levelOf(w);
+      queued = false;
+      held = 0;
+      cooldown = w.every;
+      fire(level);
+    }
+    gather(dt, w);
+  } else if (cooldown <= 0 && w.spin && trigger && power < 0.75) { if (!firing) queued = power > 0; } // still getting up to speed
   else if (cooldown <= 0 && (queued || (firing && w.auto))) {
     queued = false;
     cooldown = w.every;

@@ -96,6 +96,16 @@ export function createMagic(on) {
   const domes = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), domeMaterial(0xffffff))));
   const rune = circleTexture(), circles = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), circleMaterial(rune))));
   const bands = [0, 1, 2, 3].map(() => { const b = new Band(color.bolt); add(b.mesh); return b; });
+  const pillars = [0, 1].map(() => { const b = new Band(0xffffff, 2); add(b.mesh); return b; });
+  // a bright ring that runs out over the ground
+  const ringMap = (() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), g = c.getContext('2d'), r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    for (const [at, v] of [[0, 0], [0.5, 0], [0.78, 0.25], [0.9, 1], [0.97, 0.5], [1, 0]]) r.addColorStop(at, `rgba(255,255,255,${v})`);
+    g.fillStyle = r;
+    g.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(c);
+  })();
+  const waves = [0, 1, 2, 3].map(() => add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), circleMaterial(ringMap))));
   // comets: a head and a tail; fireballs and meteors
   const rockGeo = new THREE.IcosahedronGeometry(1, 3), rp = rockGeo.attributes.position;
   for (let i = 0; i < rp.count; i++) { // same push for corners at the same place, so the crust stays closed
@@ -134,6 +144,63 @@ export function createMagic(on) {
       u.power.value = power * (1 - t) ** 1.5;
       return t < 1;
     }, end() { if (m.userData.token === token) m.visible = false; } });
+  }
+  /** A ring that runs out to `reach` metres just above `at`. */
+  function shockwave(at, reach, tint, life = 0.55) {
+    const m = next(waves), token = (m.userData.token = {});
+    m.position.copy(at).y += 0.12;
+    m.visible = true;
+    let t = 0;
+    start({ step(dt) {
+      if (m.userData.token !== token) return false;
+      t += dt / life;
+      m.scale.setScalar(Math.max(0.05, reach * (1 - (1 - t) ** 3)));
+      m.material.color.set(tint).multiplyScalar(3.5 * Math.max(0, 1 - t) ** 1.4);
+      return t < 1;
+    }, end() { if (m.userData.token === token) m.visible = false; } });
+  }
+  /** A column of light over a spot, thinning out. */
+  function pillar(at, tall, wide, tint, life = 0.5) {
+    const band = next(pillars.map((b) => b.mesh)), b = pillars.find((x) => x.mesh === band), token = (b.token = {}), top = at.clone().addScaledVector(UP, tall);
+    b.mesh.material.uniforms.color.value.set(tint);
+    b.mesh.visible = true;
+    let t = 0;
+    start({ step(dt) {
+      if (b.token !== token) return false;
+      t += dt / life;
+      b.beam(at, top, wide * (1 - t * 0.8));
+      b.mesh.material.uniforms.power.value = Math.max(0, 1 - t) ** 1.2;
+      return t < 1;
+    }, end() { if (b.token === token) b.mesh.visible = false; } });
+  }
+  /**
+   * The blow a gathered spell lands on top of what it does anyway: the picture jumps and stands for a moment,
+   * a wave runs out, everything around is thrown. `big` as cast: nothing happens for a quick one.
+   */
+  function blow(at, big, tint) {
+    const k = (big - 1) / 1.5;
+    if (k <= 0.3) return;
+    const world = on.world(), ground = floorBelow(at), inside = on.indoors();
+    on.freeze(0.04 + 0.1 * k);
+    on.flare(0.4 + 1.1 * k);
+    on.punch(11 * k);
+    on.shake(1);
+    burst(at, (inside ? 3 : 9) * k + 2, tint, 0.6, 2.4);
+    burst(at, inside ? 2 : 5, 0xffffff, 0.28, 2.2);
+    shockwave(ground, (inside ? 6 : 18) * k, tint);
+    wait(0.09, () => shockwave(ground, (inside ? 4 : 12) * k, 0xffffff, 0.45));
+    pillar(ground, inside ? 3 : 34 * k, (inside ? 0.35 : 2.4) * k, tint, 0.6);
+    on.glow(at, 300 * k, tint);
+    for (let i = 0; i < 70 * k; i++) chip(at, i % 3 ? tint : 0xffffff, 0.03, rand(7, 24), rand(0.3, 1.1), 7, 8);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, r = (inside ? 1.4 : 4) * k + rand(-0.3, 0.6);
+      sprite(ground.clone().add(V(Math.cos(a) * r, 0.35, Math.sin(a) * r)), { color: 0xb3a58e, size: rand(0.8, 1.5) * (inside ? 0.5 : 1), grow: 3.2, life: rand(1, 2), speed: 2.4, rise: 0.5, opacity: 0.4 });
+    }
+    world.gust(at.clone(), UP.clone(), (inside ? 3.5 : 11) * k, -2, 1500 * k);
+    play('boom', { vol: 1.5 * k, rate: 0.45, wet: 1, delay: 0.05 });
+    sweep(70, 24, 1.3, 0.8 * k, 'sine');
+    sweep(5200, 240, 0.9, 0.45 * k);
+    rumble(1);
   }
   /** Runes on the ground (or below a ceiling) that announce where it will happen. */
   function sigil(at, normal, size, id, life) {
@@ -200,20 +267,27 @@ export function createMagic(on) {
   }
 
   // ---------- spells ----------
+  // `big` is 1 for a quick cast and grows to 2.5 when fully charged
   const cast = {
-    fire({ hand, to }) {
+    fire({ hand, to, big }) {
       sweep(300, 900, 0.35, 0.5);
       play('swing', { vol: 0.4, rate: 0.7 });
-      comet(0, hand, to, 0.2, 34, (at) => { on.explode(at, 0.7); on.ignite(at, 5); burst(at, 3.2, 0xff6a20, 0.35); });
+      comet(0, hand, to, 0.2 * big ** 1.2, 34 - 5 * big, (at) => {
+        on.explode(at, 0.7 * big ** 2.2);
+        on.ignite(at, 5 * big);
+        burst(at, 3.2 * big, 0xff6a20, 0.35);
+        blow(at, big, 0xff7a22);
+        for (let i = 0; i < (big - 1) * 6; i++) { const near = at.clone().add(V(rand(-1.5, 1.5) * big, rand(0, 1), rand(-1.5, 1.5) * big)); wait(0.06 + i * 0.05, () => on.explode(near, 0.3)); }
+      });
     },
 
-    hole({ to, normal }) {
+    hole({ to, normal, big }) {
       replace('hole');
-      const at = to.clone().addScaledVector(normal, 1.6), LIFE = 6.5, REACH = 9.5;
+      const at = to.clone().addScaledVector(normal, 1.6), LIFE = 6.5 + (big - 1) * 2, REACH = 9.5 * big ** 0.6;
       const room = headroom(floorBelow(at)); // stay between floor and ceiling
       const ground = floorBelow(at).y;
       at.y = THREE.MathUtils.clamp(at.y, ground + Math.min(2.6, room * 0.55), Math.max(ground + 1, ground + room - 1));
-      const size = room < 5 ? 0.3 : 0.55;
+      const size = (room < 5 ? 0.3 : 0.55) * big ** (room < 5 ? 0.3 : 0.8);
       let t = 0, bite = 0, taken = 0, tide = 0;
       sweep(900, 40, 1.4, 0.7);
       sweep(200, 30, 2, 0.6, 'sine');
@@ -244,7 +318,8 @@ export function createMagic(on) {
           world.tear(at, reach * 0.85, on.indoors() ? 2 : 4, 1e9, (p) => at.clone().sub(p.pos).normalize().multiplyScalar(5));
         }
         if (t >= LIFE) {
-          burst(at, 11, 0xb89aff, 0.6, 2.4);
+          burst(at, 11 * big ** 0.5, 0xb89aff, 0.6, 2.4);
+          blow(at, big, 0xa477ff);
           on.glow(at, 260, 0xc9b0ff);
           on.shake(0.9);
           rumble(1);
@@ -257,7 +332,7 @@ export function createMagic(on) {
       }, end() { hole.visible = spiral.visible = false; } });
     },
 
-    meteor({ to, normal }) {
+    meteor({ to, normal, big }) {
       const ground = below(to, normal), high = headroom(ground.clone().addScaledVector(normal, 0.3)), inside = high < 12;
       sigil(ground, UP, inside ? 1.4 : 5, 'meteor', 2.6);
       if (inside) sigil(ground.clone().addScaledVector(UP, high + 0.3), V(0, -1, 0), 1.2, 'meteor', 2.6);
@@ -269,19 +344,20 @@ export function createMagic(on) {
           on.explode(at, tnt);
           burst(at, 2.5 + size * 4, 0xff7a30, 0.3, 0.8);
           if (size > 0.3) on.ignite(at, size > 1 ? 9 : 5);
+          if (size > 1) blow(at, big, 0xff5a1c);
           for (let i = 0; i < 12; i++) chip(at, 0x2b2523, size * 0.09, rand(4, 11), rand(0.6, 1.4));
           if (!hit.piece) on.scorch(at, hit.normal, Math.min(4.5, 1 + size * 2.6));
         });
       };
       const around = (r) => ground.clone().add(V(rand(-r, r), 0, rand(-r, r)));
-      if (inside) for (let i = 0; i < 5; i++) wait(0.5 + i * 0.32, () => drop(around(1.3), 0.13, 0.05));
+      if (inside) for (let i = 0; i < 5 * big; i++) wait(0.5 + i * 0.3, () => drop(around(1.3), 0.13, 0.05));
       else {
-        for (let i = 0; i < 6; i++) wait(0.35 + i * 0.27, () => drop(around(8), rand(0.25, 0.45), 0.35));
-        wait(1, () => drop(ground.clone(), 1.7, 3.5));
+        for (let i = 0; i < 6 * big; i++) wait(0.35 + i * 0.27 / big, () => drop(around(8 * big ** 0.6), rand(0.25, 0.45) * big ** 0.3, 0.35));
+        wait(1, () => drop(ground.clone(), 1.7 * big ** 0.7, 3.5 * big ** 1.3));
       }
     },
 
-    bolt({ hand, to, normal }) {
+    bolt({ hand, to, normal, big }) {
       const ground = to.clone().addScaledVector(normal, 0.05), inside = headroom(ground.clone().addScaledVector(normal, 0.3)) < 14;
       sigil(ground, normal, inside ? 0.8 : 2.2, 'bolt', 1);
       const strike = (spot, first) => {
@@ -298,7 +374,7 @@ export function createMagic(on) {
           t += dt;
           if ((flick -= dt) <= 0) { // the channel lights up several times, each time a little different
             flick = 0.045;
-            const main = jagged(from, end, 5, 0.09), lines = [{ points: main, width: inside ? 0.05 : 0.22, thin: 0.6 }];
+            const main = jagged(from, end, 5, 0.09), lines = [{ points: main, width: (inside ? 0.05 : 0.22) * big, thin: 0.6 }];
             for (let i = 0; i < 2; i++) { const s = main[4 + ((Math.random() * 20) | 0)]; lines.push({ points: jagged(s, s.clone().add(V(rand(-5, 5), rand(-8, -2), rand(-5, 5)).multiplyScalar(inside ? 0.12 : 1)), 2, 0.16), width: inside ? 0.02 : 0.08, thin: 0.1 }); }
             for (const m of targets.slice(1)) lines.push({ points: jagged(end, m, 2, 0.16), width: 0.05, thin: 0.5 });
             band.draw(lines);
@@ -308,13 +384,14 @@ export function createMagic(on) {
           return t < 0.34;
         }, end() { if (band.token === token) band.mesh.visible = false; } });
         on.flare(inside ? 0.25 : 0.7);
+        if (first === 0) blow(end.clone(), big, 0x7fc0ff);
         on.shake(0.55);
         play('boom', { vol: 1.2, rate: 1.5, wet: 1 });
         play('rifle', { vol: 1, rate: 0.6, wet: 1 });
         sweep(5000, 200, 0.5, 0.7);
         rumble(0.8);
         if (hit && !hit.piece || !hit) on.scorch(end, normal, 1.2);
-        world.explode(end.clone(), inside ? 0.1 : first ? 0.15 : 0.5);
+        world.explode(end.clone(), (inside ? 0.1 : first ? 0.15 : 0.5) * big ** 2);
         for (const m of targets) {
           for (let i = 0; i < 9; i++) chip(m, i % 3 ? 0xbfe0ff : 0xffe2a0, 0.012, rand(3, 9), rand(0.2, 0.6), 7);
           sprite(m, { color: 0x86bcff, size: 0.9, grow: 1.6, life: 0.16, glow: 4, opacity: 1 });
@@ -322,12 +399,12 @@ export function createMagic(on) {
         jumps.forEach((p, i) => wait(0.04 + i * 0.05, () => { if (!p.gone && on.world() === world) world.hit(p, p.pos.clone(), p.pos.clone().sub(end).normalize(), { E: world.crack(p) * 1.2, p: 60 }); }));
       };
       wait(0.18, () => strike(ground, 0));
-      if (!inside) for (let i = 1; i < 4; i++) wait(0.18 + i * 0.22, () => strike(floorBelow(ground.clone().add(V(rand(-5, 5), 1, rand(-5, 5)))), i));
-      else wait(0.45, () => strike(ground, 1));
+      if (!inside) for (let i = 1; i < 4 * big ** 1.3; i++) wait(0.18 + i * 0.22 / big ** 0.6, () => strike(floorBelow(ground.clone().add(V(rand(-5, 5) * big, 1, rand(-5, 5) * big))), i));
+      else for (let i = 1; i < big * 1.6; i++) wait(0.18 + i * 0.27, () => strike(ground, i));
     },
 
-    ice({ hand, to, normal }) {
-      const world = on.world(), end = below(to, normal), begin = floorBelow(hand), way = end.clone().sub(begin).setY(0), far = Math.min(16, way.length());
+    ice({ hand, to, normal, big }) {
+      const world = on.world(), end = below(to, normal), begin = floorBelow(hand), way = end.clone().sub(begin).setY(0), far = Math.min(16 * big ** 0.5, way.length()), tall = big ** 0.55;
       way.normalize();
       const side = V(-way.z, 0, way.x), room = headroom(end), parts = [], delays = [];
       const spike = (x, off, tall, lean) => {
@@ -342,8 +419,8 @@ export function createMagic(on) {
         parts.push({ s: 'hull', m: 'ice', p: at.toArray(), r: [tilt.x, tilt.y, tilt.z], pts });
         delays.push(x * 0.035);
       };
-      for (let x = 1.8, i = 0; x < far - 1; x += 0.5, i++) spike(x, (i % 2 ? 1 : -1) * rand(0.05, 0.5), 0.45 + (x / far) * 1.1 + rand(0, 0.5), (i % 2 ? 1 : -1) * rand(0.2, 1));
-      for (let i = 0; i < 17; i++) { const a = (i / 17) * 6.28, r = i % 3 ? 1.5 : 0.55; spike(far + Math.cos(a) * r, Math.sin(a) * r, i % 3 ? rand(1, 1.9) : rand(2.4, 3.6), Math.sin(a) * (i % 3 ? 1.1 : 0.3)); }
+      for (let x = 1.8, i = 0; x < far - 1; x += 0.5, i++) spike(x, (i % 2 ? 1 : -1) * rand(0.05, 0.5) * big, (0.45 + (x / far) * 1.1 + rand(0, 0.5)) * tall, (i % 2 ? 1 : -1) * rand(0.2, 1));
+      for (let i = 0, n = Math.round(17 * big ** 0.8); i < n; i++) { const a = (i / n) * 6.28, r = (i % 3 ? 1.5 : 0.55) * big ** 0.7; spike(far + Math.cos(a) * r, Math.sin(a) * r, (i % 3 ? rand(1, 1.9) : rand(2.4, 3.6)) * tall, Math.sin(a) * (i % 3 ? 1.1 : 0.3)); }
       const made = world.raise(parts), batch = made[0].batch, m = new THREE.Matrix4(), size = V(), hidden = m.clone().makeScale(0, 0, 0);
       const grown = new Set();
       for (const p of made) batch.setMatrixAt(p.id, hidden);
@@ -372,6 +449,7 @@ export function createMagic(on) {
           world.tear(middle.clone().setY(end.y + 1), 2.4, 6, 2500, () => V(rand(-3, 3), rand(3, 6), rand(-3, 3)));
           world.chill(middle.clone().setY(end.y + 1), 3.6);
           on.shake(0.4);
+          blow(middle.clone().setY(end.y + 1), big, 0x8fe8ff);
         }
         const u = mist.material.uniforms;
         if (mist.userData.token === made) {
@@ -388,11 +466,12 @@ export function createMagic(on) {
       mist.userData.token = made;
     },
 
-    storm({ hand, to, normal }) {
+    storm({ hand, to, normal, big }) {
       replace('storm');
-      const at = below(to.clone().addScaledVector(normal, normal.y > 0.5 ? 0 : 1.6), normal), way = at.clone().sub(hand).setY(0).normalize(), tall = Math.min(17, headroom(at)), wide = tall < 6 ? 0.9 : 3.8, reach = tall < 6 ? 2.6 : 6.5, LIFE = 10;
+      const at = below(to.clone().addScaledVector(normal, normal.y > 0.5 ? 0 : 1.6), normal), way = at.clone().sub(hand).setY(0).normalize(), tall = Math.min(17 * big ** 0.6, headroom(at)), wide = (tall < 6 ? 0.9 : 3.8) * big ** (tall < 6 ? 0.3 : 0.7), reach = (tall < 6 ? 2.6 : 6.5) * big ** 0.6, LIFE = 10 + (big - 1) * 3;
       let t = 0, bite = 0;
       sigil(at, UP, wide * 1.2, 'storm', 1.2);
+      blow(at.clone().addScaledVector(UP, 1), big, 0xbfeccb);
       start({ id: 'storm', step(dt) {
         const world = on.world(), k = smooth(t, 0, 0.9) * (1 - smooth(t, LIFE - 1.4, LIFE));
         t += dt;
@@ -429,9 +508,9 @@ export function createMagic(on) {
       }, end() { for (const f of funnels) f.visible = false; whirl.visible = false; } });
     },
 
-    float({ to, normal }) {
+    float({ to, normal, big }) {
       replace('float');
-      const at = to.clone().addScaledVector(normal, 0.6), ground = floorBelow(at).y, room = headroom(floorBelow(at)), REACH = room < 5 ? 3 : 7, LIFE = 6, top = Math.min(5, room * 0.6), dome = next(domes), token = (dome.userData.token = {});
+      const at = to.clone().addScaledVector(normal, 0.6), ground = floorBelow(at).y, room = headroom(floorBelow(at)), REACH = (room < 5 ? 3 : 7) * big ** (room < 5 ? 0.3 : 0.7), LIFE = 6 + (big - 1) * 2, top = Math.min(5 * big ** 0.5, room * 0.6), dome = next(domes), token = (dome.userData.token = {});
       dome.visible = true;
       dome.position.copy(at);
       dome.material.uniforms.color.value.set(color.float);
@@ -464,15 +543,17 @@ export function createMagic(on) {
         rumble(1);
         play('boom', { vol: 0.9, rate: 0.5, wet: 1 });
         burst(at, REACH * 1.5, color.float, 0.5, 2);
+        blow(at, big, color.float);
         return false;
       }, end() { rising.visible = false; if (dome.userData.token === token) dome.visible = false; } });
     },
 
-    shock({ eye, dir }) {
+    shock({ eye, dir, big }) {
       const from = eye.clone().addScaledVector(dir, 0.6);
-      burst(from, 13, color.shock, 0.55, 1.5);
-      wait(0.07, () => burst(from, 9, 0xffffff, 0.45, 0.7));
-      on.world().gust(from, dir, 14, 0.55, 2600);
+      burst(from, 13 * big ** 0.7, color.shock, 0.55, 1.5);
+      blow(from, big, color.shock);
+      wait(0.07, () => burst(from, 9 * big ** 0.7, 0xffffff, 0.45, 0.7));
+      on.world().gust(from, dir, 14 * big ** 0.6, 0.55 - (big - 1) * 0.2, 2600 * big ** 1.3, Math.round(160 * big ** 2));
       on.shake(0.85);
       play('boom', { vol: 1.1, rate: 0.85, wet: 1 });
       sweep(1200, 90, 0.5, 0.8);
@@ -488,10 +569,10 @@ export function createMagic(on) {
   const screen = new THREE.Vector2();
   return {
     /** `hand`: where it leaves, `eye` and `dir`: where the caster looks. */
-    cast(id, hand, eye, dir) {
+    cast(id, hand, eye, dir, big = 1) {
       const hit = on.world().raycast(eye.clone(), dir.clone(), true), far = 55;
       const to = hit && hit.distance < far ? hit.point : eye.clone().addScaledVector(dir, id === 'hole' || id === 'float' ? 16 : far);
-      cast[id]({ hand, eye, dir, to, normal: hit && hit.distance < far ? hit.normal : UP.clone() });
+      cast[id]({ hand, eye, dir, to, big, normal: hit && hit.distance < far ? hit.normal : UP.clone() });
     },
     update(dt) {
       time += dt;

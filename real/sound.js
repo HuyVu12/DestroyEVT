@@ -107,6 +107,7 @@ const LOOPS = {
   wind: [['noise', 380, 1.6], ['noise', 900, 0.6]],
   pull: [['sine', 41, 1], ['sine', 61, 0.6], ['noise', 150, 1.4]],
   float: [['sine', 220, 0.2], ['sine', 331, 0.16], ['noise', 700, 0.2]],
+  charge: [['sine', 210, 0.3], ['triangle', 316, 0.18], ['noise', 1900, 0.2]],
 };
 const running = {}, wanted = {};
 /** Keep a sound going: call it every frame. */

@@ -14,6 +14,7 @@ RUN = """async ([name, spell, seconds]) => {
 WEAPONS = [("hammer", 2), ("pistol", 1), ("rifle", 1), ("shotgun", 1), ("bazooka", 3), ("grenade", 5), ("minigun", 2), ("launcher", 3), ("laser", 2), ("charge", 6), ("chainsaw", 3)]
 half = int(sys.argv[3]) if len(sys.argv) > 3 else None  # 0 or 1: only one half, to run both at once
 with sync_playwright() as p:
+    if os.path.exists("/opt/pw-browsers/chromium"): CHROME["executable_path"] = "/opt/pw-browsers/chromium"
     b = p.chromium.launch(**CHROME)
     pg = b.new_page(viewport={"width": 640, "height": 360})
     pg.on("console", lambda m: m.type == "error" and errors.append(m.text)); pg.on("pageerror", lambda e: errors.append(str(e)))

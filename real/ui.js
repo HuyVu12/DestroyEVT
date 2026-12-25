@@ -19,9 +19,9 @@ export const ITEMS = {
   charge: ['Mìn hẹn giờ', 'Dính vào vật, đếm ngược'],
   chainsaw: ['Cưa máy', 'Giữ sát vật để cưa'],
 };
-const ROOM = { weapons: 5, spells: 4 };
+const ROOM = { weapons: 9, spells: 7 };
 const ALL = { weapons: Object.keys(ITEMS), spells: SPELLS.map((s) => s.id) };
-const FIRST = { weapons: ['hammer', 'rifle', 'bazooka', 'grenade', 'book'], spells: ['fire', 'hole', 'meteor', 'bolt'] };
+const FIRST = { weapons: ['hammer', 'rifle', 'bazooka', 'grenade', 'book', 'minigun', 'launcher', 'laser', 'chainsaw'], spells: ['fire', 'hole', 'meteor', 'bolt', 'ice', 'storm', 'shock'] };
 
 const tone = (id) => '#' + SPELLS.find((s) => s.id === id).color.toString(16).padStart(6, '0');
 const nameOf = (kind, id) => (kind === 'weapons' ? ITEMS[id][0] : SPELLS.find((s) => s.id === id).name);
@@ -35,6 +35,8 @@ const pictureOf = (kind, id) => (kind === 'weapons' ? `assets/ui/${id}.webp` : (
 export function makeUi({ saved, save, on }) {
   const carried = Object.fromEntries(Object.keys(ROOM).map((kind) => {
     const list = (Array.isArray(saved[kind]) ? saved[kind] : FIRST[kind]).slice(0, ROOM[kind]);
+    // places that did not exist when this was saved are filled with the usual things
+    for (const id of FIRST[kind]) if (list.length < ROOM[kind] && !list.includes(id)) list.push(id);
     const good = Array.from({ length: ROOM[kind] }, (_, i) => (ALL[kind].includes(list[i]) && list.indexOf(list[i]) === i ? list[i] : null));
     return [kind, good.some(Boolean) ? good : [...FIRST[kind]]];
   }));

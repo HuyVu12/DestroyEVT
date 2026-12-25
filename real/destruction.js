@@ -840,7 +840,7 @@ export class World {
   }
 
   /** A wall of air: throws what is loose, tears off what holds less than the impulse (N s/m2), bursts glass. */
-  gust(from, dir, reach, spread, impulse) {
+  gust(from, dir, reach, spread, impulse, most = 160) {
     this.stir(from.clone().addScaledVector(dir, reach * 0.3), reach * 0.35);
     const list = [];
     for (const piece of this.within(from, reach)) {
@@ -848,7 +848,7 @@ export class World {
       if (to.divideScalar(d).dot(dir) > spread || d < 1.2) list.push([d, piece, to]);
     }
     list.sort((a, b) => a[0] - b[0]);
-    for (const [d, piece, to] of list.slice(0, 160)) {
+    for (const [d, piece, to] of list.slice(0, most)) {
       if (piece.gone || piece.ice) continue;
       if (piece.barrel) { this.breakUp(piece.barrel); continue; }
       this.measure(piece);
