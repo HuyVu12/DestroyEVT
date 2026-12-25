@@ -1,5 +1,6 @@
 // What lies over the picture: the belt with what you carry, the bag (what to take along) and the menu.
 import { SPELLS } from './magic.js';
+import { FUSIONS, isFusion } from './fusion.js';
 import { emblem } from './arsenal.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,8 +42,10 @@ const NOTES = {
   nova: 'Nổ sao chói loà', still: 'Ngưng đọng rồi vỡ tung', golem: 'Người đá giáng hai tay', firenado: 'Cột lửa cuốn mọi thứ',
   acid: 'Giọt xanh ăn mòn', nuke: 'Chớp loá, mây nấm',
 };
-const tone = (id) => '#' + SPELLS.find((s) => s.id === id).color.toString(16).padStart(6, '0');
-const nameOf = (kind, id) => (kind === 'weapons' ? ITEMS[id][0] : SPELLS.find((s) => s.id === id).name);
+// a fusion (held by the book, not in the bag) is named and coloured like a spell
+const spellOf = (id) => SPELLS.find((s) => s.id === id) ?? FUSIONS.find((f) => f.id === id);
+const tone = (id) => '#' + spellOf(id).color.toString(16).padStart(6, '0');
+const nameOf = (kind, id) => (kind === 'weapons' ? ITEMS[id][0] : spellOf(id).name);
 const marks = {};
 const pictureOf = (kind, id) => (kind === 'weapons' ? `assets/ui/${id}.webp` : (marks[id] ??= emblem(id, tone(id))));
 
@@ -187,7 +190,7 @@ export function makeUi({ saved, save, on }) {
       if (p.dataset.swap) return void delete p.dataset.swap;
       // whatever was in hand may have stayed behind
       const { weapons, spells } = carried;
-      if (!spells.includes(now.spells)) on.turn(ALL.spells.indexOf(spells[chosen.spells] ?? spells.find(Boolean)));
+      if (!spells.includes(now.spells) && !isFusion(now.spells)) on.turn(ALL.spells.indexOf(spells[chosen.spells] ?? spells.find(Boolean)));
       if (!weapons.includes(now.weapons)) on.pick(weapons[chosen.weapons] ?? weapons.find(Boolean));
       on.pause(false);
       on.resume(byHand);

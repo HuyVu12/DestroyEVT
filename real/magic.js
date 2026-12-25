@@ -4,6 +4,7 @@ import { play, rumble, sweep, loop } from './sound.js';
 import { TOUCH } from './gfx.js';
 import { newSpells } from './magic2.js';
 import { newSpells3 } from './magic3.js';
+import { newFusions } from './fusion.js';
 import { holeMaterial, headMaterial, tailMaterial, domeMaterial, funnelMaterial, moteMaterial, bandMaterial, circleMaterial, circleTexture } from './spellshaders.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -609,6 +610,8 @@ export function createMagic(on) {
 
   Object.assign(cast, newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, comet, wait, start, ringMap, now: () => time }));
   Object.assign(cast, newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, wait, start, ringMap, now: () => time }));
+  // the fusions of two elements: in the cast table, not in SPELLS (the bag and the book do not list them)
+  Object.assign(cast, newFusions({ on, add, Band, jagged, burst, blow, shockwave, pillar, sigil, headroom, floorBelow, below, replace, wait, start, now: () => time }));
 
   const screen = new THREE.Vector2();
   return {

@@ -14,6 +14,7 @@ import { makeRelics, RELICS, MODES } from './relics.js';
 import { emblem } from './arsenal.js';
 import { makeGuns2, GUNS2 } from './guns2.js';
 import { createMagic, SPELLS, Band } from './magic.js';
+import { FUSE_ID, fuseChoice, elementChoices, pairChoices, fusionOf } from './fusion.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
 import { loadRoom, compileAhead } from './room.js';
@@ -515,6 +516,9 @@ for (const [name, view] of Object.entries(await loadWeapons())) {
   views[name] = view;
 }
 let weapon, power = 0, spell = 0, tuck = 0, recoil = 0, sinceShot = 9, pendingSwing = null;
+// the book holds a fusion of two elements until another spell is chosen; `fusing` counts the wheel's steps (1 first element, 2 second)
+let fused = null, fusing = 0, fuseFirst = null;
+const spellNow = () => fused ?? SPELLS[spell];
 
 const muzzleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(0xffc060).multiplyScalar(7), blending: THREE.AdditiveBlending, depthTest: false }));
 muzzleSprite.visible = false;
@@ -599,10 +603,10 @@ function fire(level = 0) {
     viewFlash.position.set(0.15, -0.05, -0.6);
     viewFlash.color.copy(view.tint);
     viewFlash.intensity = 1;
-    for (let i = 0; i < 8; i++) chip(muzzleWorld(), SPELLS[spell].color, 0.006, 2, 0.4, 5, 1);
-    magic.cast(SPELLS[spell].id, muzzleWorld(), camera.position.clone(), ray.ray.direction.clone(), 1 + 1.5 * level);
+    for (let i = 0; i < 8; i++) chip(muzzleWorld(), spellNow().color, 0.006, 2, 0.4, 5, 1);
+    magic.cast(spellNow().id, muzzleWorld(), camera.position.clone(), ray.ray.direction.clone(), 1 + 1.5 * level);
     if (level > 0.3) released(level);
-    cooldown = SPELLS[spell].every * (1 + level);
+    cooldown = spellNow().every * (1 + level);
     return;
   }
   if (weapon === 'laser') return burnBeam();
@@ -771,7 +775,7 @@ function gather(dt, w) {
   cross.dataset.stage = stage;
   orb.visible = level > 0;
   if (!level) return void (brimming = 0);
-  const hex = weapon === 'book' ? SPELLS[spell].color : view.tint.getHex();
+  const hex = weapon === 'book' ? spellNow().color : view.tint.getHex();
   // the ring fills once for each stage
   const t = Math.max(0, held - 0.18) / w.charge, from = stage ? STAGES[stage - 1][0] : 0;
   cross.style.setProperty('--p', stage >= STAGES.length ? 1 : (t - from) / (STAGES[stage][0] - from));
@@ -1219,9 +1223,27 @@ function pick(name) {
 }
 const MODE_MARKS = { wand: ['ray', 'nova', 'float'], zap: ['bolt', 'hole', 'storm'], frost: ['ice', 'swords', 'shock'], drake: ['dragon', 'fire', 'volcano'] }, modeIcons = {};
 // Taking a thing that holds more than one magic asks which: the game slows to a crawl while you choose.
+const picture = (id, hex) => emblem(id, '#' + new THREE.Color(hex).getHexString());
+/** Hợp thể: the wheel asks for the first element, then for the second; the book then holds the fusion of the two. */
+function askElement(step) {
+  fusing = step;
+  wheel.open(step === 1 ? { title: 'Nguyên tố thứ nhất', items: elementChoices(picture) } : { title: 'Nguyên tố thứ hai', items: pairChoices(fuseFirst, picture) });
+  sweep(900, 1500, 0.2, 0.12, 'sine');
+}
 const wheel = makeWheel({
-  onClose: () => document.body.classList.remove('choosing'),
+  onClose: () => { fusing = 0; document.body.classList.remove('choosing'); },
   onPick: (id) => {
+    if (weapon === 'book' && fusing === 0 && id === FUSE_ID) return askElement(1);
+    if (fusing === 1) { fuseFirst = id; return askElement(2); }
+    if (fusing === 2) {
+      fusing = 0;
+      fused = fusionOf(fuseFirst, id);
+      ui.hold('spells', fused.id);
+      showMagic();
+      sweep(700, 2100, 0.25, 0.2, 'sine');
+      play('step', { vol: 0.2, rate: 2 });
+      return;
+    }
     if (weapon === 'book') turnTo(SPELLS.findIndex((s) => s.id === id));
     else {
       relics.setMode(weapon, MODES[weapon].findIndex((m) => m.id === id));
@@ -1236,7 +1258,7 @@ const wheel = makeWheel({
 });
 /** What the thing in hand can be set to, if it can. */
 function magicChoices() {
-  if (weapon === 'book') return { title: 'Chọn phép', items: ui.spellChoices(), current: SPELLS[spell].id };
+  if (weapon === 'book') return { title: 'Chọn phép', items: [...ui.spellChoices(), fuseChoice()], current: spellNow().id };
   const modes = MODES[weapon];
   if (!modes) return null;
   const items = modes.map((m, i) => ({ ...m, icon: (modeIcons[m.color + i] ??= emblem(MODE_MARKS[weapon][i], m.color)) }));
@@ -1244,6 +1266,7 @@ function magicChoices() {
 }
 /** The belt shows what is set in the thing in hand. */
 function showMagic() {
+  if (weapon === 'book' && fused) return ui.badge({ id: fused.id, name: fused.name, color: '#' + new THREE.Color(fused.color).getHexString(), icon: fuseChoice().icon });
   const choices = magicChoices();
   ui.badge(choices && choices.items.find((i) => i.id === choices.current));
 }
@@ -1264,6 +1287,7 @@ function choose(name) {
 }
 /** Turn the book to spell `i`. */
 function turnTo(i) {
+  fused = null; // another spell chosen: the fusion is let go
   const n = SPELLS.length, to = ((i % n) + n) % n;
   if (to !== spell) { views.book.show(to, i > spell ? 1 : -1); sweep(2600, 700, 0.22, 0.25); play('step', { vol: 0.12, rate: 1.9 }); }
   spell = to;
