@@ -1230,20 +1230,21 @@ function askElement(step) {
   wheel.open(step === 1 ? { title: 'Nguyên tố thứ nhất', items: elementChoices(picture) } : { title: 'Nguyên tố thứ hai', items: pairChoices(fuseFirst, picture) });
   sweep(900, 1500, 0.2, 0.12, 'sine');
 }
+/** The book holds the fusion of elements `a` and `b` from now on. */
+function fuse(a, b) {
+  fusing = 0;
+  fused = fusionOf(a, b);
+  ui.hold('spells', fused.id);
+  showMagic();
+  sweep(700, 2100, 0.25, 0.2, 'sine');
+  play('step', { vol: 0.2, rate: 2 });
+}
 const wheel = makeWheel({
   onClose: () => { fusing = 0; document.body.classList.remove('choosing'); },
   onPick: (id) => {
     if (weapon === 'book' && fusing === 0 && id === FUSE_ID) return askElement(1);
     if (fusing === 1) { fuseFirst = id; return askElement(2); }
-    if (fusing === 2) {
-      fusing = 0;
-      fused = fusionOf(fuseFirst, id);
-      ui.hold('spells', fused.id);
-      showMagic();
-      sweep(700, 2100, 0.25, 0.2, 'sine');
-      play('step', { vol: 0.2, rate: 2 });
-      return;
-    }
+    if (fusing === 2) return fuse(fuseFirst, id);
     if (weapon === 'book') turnTo(SPELLS.findIndex((s) => s.id === id));
     else {
       relics.setMode(weapon, MODES[weapon].findIndex((m) => m.id === id));
@@ -1556,4 +1557,4 @@ renderer.setAnimationLoop(() => {
   if (stale) { stale = false; composer.render(); } // resized or rebuilt behind the panel
 });
 document.body.dataset.ready = 'yes';
-window.game = { get world() { return world; }, relics, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, magic, frame, composer, pick, load, use }; // used by the end-to-end test
+window.game = { get world() { return world; }, relics, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, fuse, magic, frame, composer, pick, load, use }; // used by the end-to-end test
