@@ -1,0 +1,22 @@
+exec(open(__file__.replace("play.py", "real_e2e.py"), encoding="utf-8").read().split("with sync_playwright")[0])
+import os,time
+def shot(n): pg.screenshot(path=f"{out}/g{n}.png")
+def st(): return pg.evaluate("({b:game.world.broken,t:game.world.total,mv:game.world.moving.size,q:game.world.queue.length})")
+def aim(x,y,z): pg.evaluate(f"game.player.lookAt({x},{y},{z})")
+def at(x,z): pg.evaluate(f"game.world.player.setTranslation({{x:{x},y:0.9,z:{z}}})"); pg.wait_for_timeout(400)
+with sync_playwright() as p:
+    b = p.chromium.launch(**CHROME)
+    pg = b.new_page(viewport={"width": 1280, "height": 720})
+    pg.on("pageerror", lambda e: print("PE", (e.stack or str(e))[:900], flush=True)); pg.on("console", lambda m: m.type in("error","warning") and print("C", m.text[:600], flush=True))
+    pg.goto(url, wait_until="commit"); pg.wait_for_function("window.game", timeout=100000); pg.wait_for_timeout(500)
+    at(.4,.6); aim(-.6,1.0,-2.2); pg.wait_for_timeout(500); shot(0)
+    print('hint', pg.evaluate("document.getElementById('hint').hidden"), 'pick', flush=True)
+    for i,(w,t,n) in enumerate([('pistol',(-.6,1.05,-2.2),2),('shotgun',(-.6,1.75,-2.58),1),('rifle',(1.6,1.2,-2.3),3)]):
+        pg.evaluate(f"game.pick('{w}')"); pg.wait_for_timeout(700); aim(*t); pg.wait_for_timeout(200)
+        for _ in range(n): pg.evaluate("game.fire()"); pg.wait_for_timeout(500)
+        shot(i+1); print(w, st(), flush=True)
+    pg.evaluate("game.pick('hammer')"); at(1.6,.3); aim(3.1,.8,.3); pg.wait_for_timeout(700)
+    for _ in range(3): pg.evaluate("game.fire()"); pg.wait_for_timeout(1300)
+    shot(4); print('hammer', st(), flush=True)
+    pg.evaluate("game.pick('bazooka')"); pg.wait_for_timeout(600); at(2.4,2.2); aim(-3.3,1.6,-.0); pg.evaluate("game.fire()"); pg.wait_for_timeout(900); shot(5); pg.wait_for_timeout(5000); shot(6); print('rocket', st(), flush=True)
+    os._exit(0)

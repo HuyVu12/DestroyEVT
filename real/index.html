@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đập Cho Đã - bản thực tế</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💥</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #171a20; font: 600 14px/1.3 system-ui, sans-serif; color: #fff; user-select: none; }
+  canvas { display: block; touch-action: none; cursor: crosshair; }
+  .bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; width: max-content; max-width: calc(100vw - 16px); background: rgb(12 14 18 / .66); border: 1px solid rgb(255 255 255 / .12); border-radius: 12px; backdrop-filter: blur(10px); }
+  #targets { top: max(10px, env(safe-area-inset-top)); }
+  #weapons { bottom: max(10px, env(safe-area-inset-bottom)); }
+  button, .bar a { font: inherit; color: inherit; text-decoration: none; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover, .bar a:hover { background: rgb(255 255 255 / .12); }
+  button:focus-visible, .bar a:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+  button[aria-pressed="true"] { background: rgb(255 255 255 / .2); border-color: #ffb45c; color: #ffd9a8; }
+  #weapons button { display: grid; justify-items: center; gap: 1px; min-width: 78px; }
+  #weapons small { font-size: 10px; opacity: .55; }
+  #hud { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); width: 220px; text-align: center; text-shadow: 0 1px 3px #000c; pointer-events: none; }
+  #meter { height: 6px; margin-top: 5px; background: rgb(0 0 0 / .45); border-radius: 3px; overflow: hidden; }
+  #fill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd23f, #ff4d2e); }
+  #help { position: fixed; bottom: 86px; width: 100%; padding: 0 12px; text-align: center; font-weight: 500; font-size: 12px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #cross { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transform: translate(50vw, 50vh); }
+  #cross::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid rgb(255 255 255 / .9); border-radius: 50%; box-shadow: 0 0 4px #000; }
+  #cross::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff5a36; border-radius: 50%; }
+  [hidden] { display: none !important; }
+  #loading { position: fixed; inset: 0; background: #171a20; display: grid; place-items: center; font-size: 18px; }
+  /* while playing only the crosshair and a faint weapon bar stay */
+  .bar, #hud, #help, #settings { transition: opacity .25s; }
+  .playing #targets, .playing #help, .playing #settings { opacity: 0; pointer-events: none; }
+  .playing #weapons, .playing #hud { opacity: .45; pointer-events: none; }
+  .playing #cross::before { opacity: 0; }
+  #hint { position: fixed; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-weight: 500; font-size: 13px; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
+  #hint kbd { font: 700 12px system-ui; border: 1px solid #fffa; border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
+  #settings { position: fixed; right: 12px; top: 74px; padding: 10px 12px; display: grid; gap: 8px; background: rgb(12 14 18 / .66); border: 1px solid rgb(255 255 255 / .12); border-radius: 12px; font-weight: 500; font-size: 12px; }
+  #settings label { display: grid; gap: 3px; }
+  #settings input, #settings select { width: 150px; accent-color: #ffb45c; }
+  #settings select { font: inherit; color: inherit; background: #1b1e25; border: 1px solid rgb(255 255 255 / .2); border-radius: 7px; padding: 5px 6px; }
+  .touch, .pad { display: none; }
+  .pad { position: fixed; touch-action: none; border: 1px solid rgb(255 255 255 / .35); background: rgb(12 14 18 / .4); border-radius: 50%; }
+  #stick { left: 14px; bottom: 96px; width: 116px; height: 116px; }
+  #knob { position: absolute; left: 33px; top: 33px; width: 48px; height: 48px; border-radius: 50%; background: rgb(255 255 255 / .7); }
+  button.pad { font-size: 13px; padding: 0; }
+  #fire { right: 16px; bottom: 104px; width: 80px; height: 80px; }
+  #use { right: 108px; bottom: 150px; width: 56px; height: 56px; }
+  #jump { right: 24px; bottom: 198px; width: 60px; height: 60px; }
+  @media (pointer: coarse) { .touch { display: inline; } .pad { display: block; } .mouse, #settings label:not(:first-child), #hint { display: none; } }
+  @media (max-width: 640px) {
+    button, .bar a { padding: 6px 7px; font-size: 12px; }
+    #weapons button { min-width: 0; flex: 1; padding: 6px 2px; font-size: 11px; }
+    #weapons { width: calc(100vw - 16px); }
+    #weapons small { display: none; }
+    #targets { flex-wrap: wrap; justify-content: center; width: calc(100vw - 16px); }
+    #hud { top: 108px; }
+    #help { bottom: 66px; }
+    #stick { bottom: 92px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+  "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"
+} }
+</script>
+</head>
+<body>
+<div id="loading" role="status">Đang tải căn phòng...</div>
+<nav class="bar" id="targets" aria-label="Chọn mục tiêu">
+  <button data-target="room">Căn phòng</button>
+  <button data-target="city">Thành phố</button>
+  <button data-target="computer">Máy tính</button>
+  <button data-target="house">Nhà</button>
+  <button data-target="car">Xe hơi</button>
+  <button data-target="rocket">Tên lửa</button>
+  <button id="reset" title="Dựng lại (R)">Dựng lại</button>
+  <button id="mute" title="Âm thanh (M)" aria-label="Bật hoặc tắt âm thanh">🔊</button>
+  <a href="../voxel/">Bản khối vuông</a>
+</nav>
+<div id="hud"><div id="score" aria-live="polite">Đã phá 0%</div><div id="meter"><div id="fill"></div></div></div>
+<div id="help"><span class="mouse">Bấm vào cảnh để chơi · WASD: đi · Shift: chạy · C: ngồi · Space: nhảy · Chuột phải: ngắm · E: cầm đồ, bấm chuột để ném · Q: vũ khí trước · Esc: nhả chuột</span><span class="touch">Kéo: nhìn quanh · Chạm: đánh</span></div>
+<nav class="bar" id="weapons" aria-label="Chọn vũ khí">
+  <button data-weapon="hammer"><small>1</small>Búa tạ</button>
+  <button data-weapon="pistol"><small>2</small>Súng lục</button>
+  <button data-weapon="rifle"><small>3</small>Súng AK</button>
+  <button data-weapon="shotgun"><small>4</small>Shotgun</button>
+  <button data-weapon="bazooka"><small>5</small>Bazooka</button>
+  <button data-weapon="grenade"><small>6</small>Lựu đạn</button>
+</nav>
+<div id="cross" aria-hidden="true"></div>
+<div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
+<div id="settings"><label>Đồ họa<select id="quality"><option value="auto">Tự động</option><option value="low">Thấp - máy yếu</option><option value="mid">Vừa</option><option value="high">Cao - máy mạnh</option></select></label><label>Độ nhạy chuột<input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label><label>Rung màn hình<input id="shake" type="range" min="0" max="1" step="0.1"></label></div>
+<button class="pad" id="use" hidden>Cầm</button>
+<div class="pad" id="stick" aria-label="Cần di chuyển"><div id="knob"></div></div>
+<button class="pad" id="jump">Nhảy</button>
+<button class="pad" id="fire">Đánh</button>
+<script type="module" src="main.js"></script>
+</body>
+</html>

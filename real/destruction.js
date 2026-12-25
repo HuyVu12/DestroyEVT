@@ -1,0 +1,897 @@
+// Parts stand still as fixed colliders; once hit they become rigid bodies and can fracture further.
+import * as THREE from 'three';
+import { shatter } from './shatter.js';
+import { gfx } from './gfx.js';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { structure, floating, localPoints, weakLevels } from './models.js';
+import { splitPoints } from './fracture.js';
+import { MATERIALS } from './materials.js';
+import { dentSolid, INSIDE, STRIDE, sortSolid } from './meshcut.js';
+import { crackEnergy, shardCount, speedOf, penetrate, blast, blastReach, dentDepth } from './physics.js';
+
+const rand = (a, b) => a + Math.random() * (b - a);
+// phones get a smaller debris budget
+const FRACTURE_MS = 7; // time per frame for breaking things; a big blast spreads over several frames, nearest first
+const SLOT_VERTS = 150, SLOTS = 220; // pooled shard geometry, one draw call per material
+// collision groups: tiny debris hits the ground and big parts but not each other, and never blocks the player
+const BIG = 0x00010007, SMALL = 0x00020001, PLAYER = 0x00040009, FENCE = 0x00080004, RAY = 0x00040003, HELD = 0x00010003;
+const GRAVITY = 9.81;
+export const EYE = 0.75; // eye height above the centre of the player capsule
+const STEP = 1 / 60;
+const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+/** World-scale box projection so textures keep the same grain on every part. */
+function boxUV(geo, tile, rect) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));
+    let u, v;
+    if (rect) {
+      u = rect[0] + ((x - bb.min.x) / (bb.max.x - bb.min.x)) * rect[2];
+      v = rect[1] + ((y - bb.min.y) / (bb.max.y - bb.min.y)) * rect[3];
+    } else if (nx >= ny && nx >= nz) { u = z / tile; v = y / tile; }
+    else if (ny >= nz) { u = x / tile; v = z / tile; }
+    else { u = x / tile; v = y / tile; }
+    uv[i * 2] = u;
+    uv[i * 2 + 1] = v;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+export function partGeometry(part, s) {
+  let geo;
+  if (part.s === 'box') {
+    const [w, h, d] = part.size.map((v) => v * s);
+    const radius = Math.min(part.round ? part.round * s : 0.012, Math.min(w, h, d) * 0.45);
+    geo = part.sharp ? new THREE.BoxGeometry(w, h, d) : part.dent ? new THREE.BoxGeometry(w, h, d, 10, 8, 4) : new RoundedBoxGeometry(w, h, d, 2, radius);
+  } else if (part.s === 'cyl') geo = new THREE.CylinderGeometry(part.rad * s, part.rad * s, part.h * s, Math.max(part.seg, 12));
+  else geo = new ConvexGeometry(part.pts.map((p) => v3(p).multiplyScalar(s)));
+  if (geo.index) geo = geo.toNonIndexed();
+  geo.clearGroups();
+  return boxUV(geo, MATERIALS[part.m].tile || 1, part.uv);
+}
+
+/** Drawable geometry of a scanned solid, one group per material. */
+function solidGeometry(solid, materials) {
+  const { data, mat } = solid.mat.some((m, i, all) => i && m < all[i - 1]) ? sortSolid(solid) : solid, geo = new THREE.BufferGeometry();
+  for (let from = 0, t = 0; t < mat.length; t++)
+    if (mat[t + 1] !== mat[t]) {
+      geo.addGroup(from * 3, (t + 1 - from) * 3, mat[t] === INSIDE ? materials.length - 1 : mat[t]);
+      from = t + 1;
+    }
+  const buffer = new THREE.InterleavedBuffer(data, STRIDE);
+  geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+  geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(buffer, 3, 3));
+  geo.setAttribute('uv', new THREE.InterleavedBufferAttribute(buffer, 2, 6));
+  geo.setAttribute(materials[0].vertexColors ? 'color' : 'baked', new THREE.InterleavedBufferAttribute(buffer, 3, 8));
+  return geo;
+}
+const triangulate = (flat) => THREE.ShapeUtils.triangulateShape(flat.map(([x, y]) => new THREE.Vector2(x, y)), []);
+
+// ---------- shards are cut in the background, a few objects at a time ----------
+const crew = [], waiting = [];
+function requestShards(job, done) {
+  waiting.push({ job, done });
+  dispatch();
+}
+function dispatch() {
+  if (!crew.length) { while (waiting.length) { const { job, done } = waiting.shift(); done(shatter(job, triangulate)); } return; } // no workers here
+  for (const hand of crew)
+    if (!hand.busy && waiting.length) {
+      hand.busy = waiting.shift();
+      hand.worker.postMessage({ job: hand.busy.job });
+    }
+}
+function hire() {
+  const worker = new Worker(new URL('./shatter.worker.js', import.meta.url), { type: 'module' }), hand = { worker, busy: null };
+  worker.onmessage = ({ data }) => {
+    if (data.ready) return crew.push(hand), dispatch();
+    const { done } = hand.busy;
+    hand.busy = null;
+    done(data.shards);
+    dispatch();
+  };
+  worker.onerror = () => { // blocked or broken: the main thread takes over
+    if (crew.includes(hand)) crew.splice(crew.indexOf(hand), 1);
+    if (hand.busy) waiting.unshift(hand.busy);
+    dispatch();
+  };
+}
+
+export async function initPhysics() {
+  for (let i = 0; i < Math.min(3, (navigator.hardwareConcurrency || 2) - 1); i++) try { hire(); } catch {}
+  await RAPIER.init();
+}
+
+export class World {
+  constructor(scene, model, fx) {
+    this.fx = fx;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    const s = (this.scale = model.scale);
+    this.world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+    this.parts = []; this.pieces = []; this.links = []; this.grounded = []; this.supports = {};
+    this.geos = new Map();
+    this.later = []; // blasts that still have to reach a sleeping building
+    this.freed = []; // where standing parts just left, to wake debris that rested on them
+    this.world.integrationParameters.numSolverIterations = gfx.name === 'low' ? 1 : 2;
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0).setFriction(0.9).setCollisionGroups(BIG));
+    for (const { vertices, indices } of model.statics || []) this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices).setFriction(0.8).setCollisionGroups(BIG));
+    for (const { at, half } of model.fences || []) this.world.createCollider(RAPIER.ColliderDesc.cuboid(...half).setTranslation(...at).setCollisionGroups(FENCE)); // stops the player only
+    this.byCollider = new Map();
+    this.moving = new Set();
+    this.resting = new Set(); // settled debris, frozen until disturbed
+    this.pool = new Map();
+    this.queue = []; // breaks waiting for their turn
+    this.stepCost = 0;
+    this.broken = 0;
+    this.dirty = false;
+    this.time = 0;
+    this.acc = 0;
+    this.sleepers = new Map(); // collider handle -> object
+    this.total = model.parts.length + (model.objects || []).reduce((n, o) => n + o.count, 0);
+    if (model.parts.length) {
+      const { links, grounded } = structure(model.parts);
+      this.install(model.parts, links, grounded, model.supports, null);
+    }
+    (model.objects || []).forEach((o, i) => this.sleep(o, i));
+    this.settle();
+  }
+
+  /** Put parts into the world as standing pieces that belong to `owner`. */
+  install(parts, links, grounded, supports, owner) {
+    const s = this.scale;
+    // one BatchedMesh per material keeps a thousand parts at a handful of draw calls
+    const { geos } = this, base = this.pieces.length;
+    const byMat = new Map();
+    const made = parts.map((part, n) => {
+      const index = base + n;
+      if (part.s === 'mesh') {
+        const mesh = new THREE.Mesh(solidGeometry(part.solid, part.baked), part.baked);
+        mesh.quaternion.setFromEuler(new THREE.Euler(...part.r));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.position.set(...part.p);
+        this.group.add(mesh);
+        return {
+          index, part, mat: part.m, standing: true, body: null, gen: 0, pos: v3(part.p), quat: mesh.quaternion.clone(), owner,
+          pts: part.pts, solid: part.solid, mesh, mass: part.mass, colliders: [],
+        };
+      }
+      const key = JSON.stringify([part.s, part.m, part.size, part.rad, part.h, part.seg, part.pts, part.round, part.dent, part.uv, part.sharp]);
+      if (!geos.has(key)) geos.set(key, partGeometry(part, s));
+      const piece = {
+        index, part, mat: part.m, standing: true, body: null, gen: 0,
+        pos: v3(part.p).multiplyScalar(s),
+        quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(...part.r)),
+        pts: localPoints(part).map((p) => [p[0] * s, p[1] * s, p[2] * s]),
+        geoKey: key, colliders: [], owner,
+      };
+      if (!byMat.has(part.m)) byMat.set(part.m, []);
+      byMat.get(part.m).push(piece);
+      return piece;
+    });
+    const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), color = new THREE.Color();
+    for (const [name, list] of byMat) {
+      const keys = [...new Set(list.map((p) => p.geoKey))];
+      const verts = keys.reduce((n, k) => n + geos.get(k).attributes.position.count, 0);
+      const mesh = new THREE.BatchedMesh(list.length, verts, 0, MATERIALS[name].material);
+      mesh.castShadow = !/glass/i.test(name);
+      mesh.receiveShadow = true;
+      if (owner) { mesh.perObjectFrustumCulled = false; mesh.sortObjects = /glass/i.test(name); } // drawn or skipped as a whole
+      const ids = new Map(keys.map((k) => [k, mesh.addGeometry(geos.get(k))]));
+      const jitter = MATERIALS[name].jitter || 0.03;
+      for (const p of list) {
+        p.batch = mesh;
+        p.id = mesh.addInstance(ids.get(p.geoKey));
+        mesh.setMatrixAt(p.id, m.compose(p.pos, p.quat, one));
+        mesh.setColorAt(p.id, color.set(p.part.tint ?? 0xffffff).multiplyScalar(1 + rand(-jitter, jitter)));
+      }
+      this.group.add(mesh);
+    }
+    for (const p of made) this.pieces.push(p);
+    for (const p of parts) this.parts.push(p);
+    for (const l of links) this.links.push(base ? l.map((i) => i + base) : l);
+    for (const g of grounded) this.grounded.push(g);
+    Object.assign(this.supports, supports);
+    for (const p of made) this.addCollider(p);
+    this.settle();
+  }
+
+  /** Rapier only sees new colliders after a step. */
+  settle() {
+    this.world.timestep = 1e-5;
+    this.world.step();
+  }
+
+  /**
+   * Sleepers are whole objects (a building, a car) drawn as one cheap copy with one box as collider.
+   * The first shot, blast or visit swaps in all their real parts.
+   */
+  sleep(object, id) {
+    const half = object.box.getSize(new THREE.Vector3()).multiplyScalar(0.5), at = object.box.getCenter(new THREE.Vector3());
+    object.id = id;
+    object.awake = false;
+    object.show(true);
+    object.collider = this.world.createCollider(RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z).setTranslation(at.x, at.y, at.z).setCollisionGroups(BIG));
+    this.sleepers.set(object.collider.handle, object);
+  }
+
+  rouse(object) {
+    if (object.awake) return;
+    object.awake = true;
+    this.sleepers.delete(object.collider.handle);
+    this.world.removeCollider(object.collider, false);
+    const t = performance.now();
+    object.show(false);
+    const { parts, links, grounded, supports } = object.unpack();
+    this.install(parts, links, grounded, supports, object);
+    performance.measure('wake ' + object.name, { start: t, end: performance.now() });
+  }
+
+  colliderDescs(piece) {
+    const shrink = 0.985; // neighbours must not start interpenetrating
+    const { part } = piece, s = this.scale;
+    const hull = (pts) => RAPIER.ColliderDesc.convexHull(new Float32Array(pts.flat().map((v) => v * shrink)));
+    let descs;
+    if (piece.solid && piece.standing && !part.soft) {
+      const vertices = new Float32Array(piece.solid.mat.length * 9);
+      for (let i = 0, d = piece.solid.data; i * STRIDE < d.length; i++) vertices.set(d.subarray(i * STRIDE, i * STRIDE + 3), i * 3);
+      descs = [RAPIER.ColliderDesc.trimesh(vertices, Uint32Array.from({ length: vertices.length / 3 }, (_, i) => i))];
+    } else if (piece.solid && piece.gen === 0) descs = part.cells.map(hull);
+    else if (piece.gen === 0 && part.s === 'box') descs = [RAPIER.ColliderDesc.cuboid(...part.size.map((v) => (v * s * shrink) / 2))];
+    else if (piece.gen === 0 && part.s === 'cyl') descs = [RAPIER.ColliderDesc.cylinder((part.h * s * shrink) / 2, part.rad * s * shrink)];
+    else descs = [hull(piece.pts)];
+    this.measure(piece);
+    descs = descs.filter(Boolean);
+    const def = MATERIALS[piece.mat], small = !piece.standing && Math.max(...piece.ext) < 0.22;
+    for (const d of descs)
+      d.setCollisionGroups(small ? SMALL : BIG).setMass(piece.mass / descs.length).setFriction(0.7).setRestitution(def.bounce ?? 0.12);
+    return descs;
+  }
+
+  addCollider(piece) {
+    if (piece.part.ghost && piece.standing) return true; // too thin to stop anything
+    for (const desc of this.colliderDescs(piece)) {
+      if (!piece.body) desc.setTranslation(piece.pos.x, piece.pos.y, piece.pos.z).setRotation(piece.quat);
+      try {
+        const collider = this.world.createCollider(desc, piece.body || undefined);
+        piece.colliders.push(collider);
+        this.byCollider.set(collider.handle, piece);
+      } catch {} // Rapier cannot build a hull from a near-flat shard; drop that shard
+    }
+    return piece.colliders.length > 0;
+  }
+
+  removeCollider(piece) {
+    for (const collider of piece.colliders) {
+      this.byCollider.delete(collider.handle);
+      this.world.removeCollider(collider, true);
+    }
+    piece.colliders = [];
+  }
+
+  /** Make a standing part fall. */
+  detach(piece) {
+    if (!piece.standing) return;
+    piece.standing = false;
+    if (!piece.part.free) this.wrecked(piece); // a chair that was only pushed is not broken
+    this.dirty = true;
+    this.freed.push(piece.pos.clone());
+    if (piece.batch) piece.batch.frustumCulled = false; // its bounds no longer hold
+    this.fx.undecal(piece);
+    this.fx.left?.(piece);
+    this.removeCollider(piece);
+    piece.body = this.world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(piece.pos.x, piece.pos.y, piece.pos.z).setRotation(piece.quat).setLinearDamping(0.05).setAngularDamping(0.3),
+    );
+    this.addCollider(piece);
+    if (piece.part.loose && piece.solid) piece.mesh.material = piece.part.loose; // it leaves the light that was baked for this spot
+    piece.born = this.time;
+    piece.limit = 3;
+    piece.prevSpeed = 0;
+    this.moving.add(piece);
+  }
+
+  wrecked(piece) {
+    if (piece.gen || piece.counted) return;
+    piece.counted = true;
+    this.broken++;
+  }
+
+  dispose(piece) {
+    this.removeCollider(piece);
+    if (piece.body) this.world.removeRigidBody(piece.body);
+    this.moving.delete(piece);
+    this.resting.delete(piece);
+    if (piece.mesh) {
+      this.group.remove(piece.mesh);
+      piece.mesh.geometry.dispose();
+    } else piece.batch.setVisibleAt(piece.id, false);
+    if (piece.slot) piece.slot.pool.free.push(piece.slot);
+    piece.gone = true;
+  }
+
+  /** Put shard geometry into a reusable slot of its material's batch. */
+  shardInstance(mat, def, geo, tint) {
+    if (geo.attributes.position.count > SLOT_VERTS) return null;
+    let pool = this.pool.get(mat);
+    if (!pool) {
+      const mesh = new THREE.BatchedMesh(SLOTS, SLOTS * SLOT_VERTS, 0, def.shardMaterial || def.material);
+      mesh.castShadow = !/glass/i.test(mat);
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.pool.set(mat, (pool = { mesh, free: [], used: 0 }));
+    }
+    let slot = pool.free.pop();
+    if (slot) {
+      pool.mesh.setGeometryAt(slot.geometry, geo);
+      pool.mesh.setVisibleAt(slot.instance, true);
+    } else if (pool.used < SLOTS) {
+      const geometry = pool.mesh.addGeometry(geo, SLOT_VERTS);
+      slot = { pool, geometry, instance: pool.mesh.addInstance(geometry) };
+      pool.used++;
+    } else return null;
+    pool.mesh.setColorAt(slot.instance, new THREE.Color(tint ?? 0xffffff));
+    return slot;
+  }
+
+  freeze(piece) {
+    piece.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
+    this.moving.delete(piece);
+    this.resting.add(piece);
+  }
+
+  wake(piece) {
+    if (!this.resting.delete(piece)) return;
+    piece.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    piece.calm = 0;
+    piece.born = this.time;
+    piece.limit = 8;
+    this.moving.add(piece);
+  }
+
+  /** Bounds, mass (kg), smallest cross-section and mean face area (m2). */
+  measure(piece) {
+    if (piece.ext) return;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const p of piece.pts) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], p[a]); hi[a] = Math.max(hi[a], p[a]); }
+    const [x, y, z] = (piece.ext = hi.map((v, a) => v - lo[a]));
+    piece.lo = lo;
+    piece.hi = hi;
+    piece.mass = Math.max(0.002, piece.mass ?? MATERIALS[piece.mat].rho * x * y * z * (piece.part.s === 'cyl' ? 0.78 : piece.part.s === 'hull' ? 0.6 : 1));
+    piece.section = piece.gen === 0 && piece.part.section ? piece.part.section : Math.min(x * y, y * z, z * x);
+    piece.face = (x * y + y * z + z * x) / 3;
+  }
+
+  /** Split a part into shards. `at` is the world impact point, `E` the energy put in. */
+  fracture(piece, at, velocity, E) {
+    const def = MATERIALS[piece.mat];
+    this.measure(piece);
+    const size = Math.max(...piece.ext);
+    if (piece.gen >= 3 || size < 0.07 * (piece.gen + 1) || (gfx.name === 'low' && piece.gen >= 2)) return false;
+    this.detach(piece);
+    this.wrecked(piece);
+    const crack = crackEnergy(def.tough, piece.section);
+    const want = shardCount(E, crack, Math.max(2, Math.round(def.pieces * (piece.solid ? 2 : 1) * (piece.gen ? 0.5 : 1) * gfx.shards)));
+    const pos = new THREE.Vector3().copy(piece.body.translation());
+    const quat = new THREE.Quaternion().copy(piece.body.rotation());
+    const local = at.clone().sub(pos).applyQuaternion(quat.clone().invert());
+    // energy beyond the cracks throws the shards apart; a tenth of it survives as motion
+    const burst = Math.min(7, speedOf(Math.max(0, E - crack) * 0.1, piece.mass));
+    if (piece.solid) return this.fractureSolid(piece, at, velocity, burst, want, local);
+    for (let a = 0; a < 3; a++) local.setComponent(a, THREE.MathUtils.clamp(local.getComponent(a), piece.lo[a] * 0.7, piece.hi[a] * 0.7));
+
+    let solids = [piece.pts];
+    const thin = piece.ext.indexOf(Math.min(...piece.ext));
+    const long = piece.ext.indexOf(Math.max(...piece.ext));
+    for (let tries = 0; solids.length < want && tries < want * 3; tries++) {
+      // always cut the biggest remaining shard
+      solids.sort((a, b) => span(b) - span(a));
+      const solid = solids[0];
+      const mid = [0, 1, 2].map((a) => solid.reduce((n, p) => n + p[a], 0) / solid.length);
+      const n = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1));
+      let through = mid.map((v) => v + rand(-0.03, 0.03));
+      if (def.cut === 'radial') {
+        // glass: cracks radiate from the impact point
+        n.setComponent(thin, 0);
+        through = [0, 1, 2].map((a) => (tries < want - 2 ? local.getComponent(a) : mid[a]));
+      } else if (def.cut === 'splinter') {
+        // wood: jagged break across the grain, long splinters along it
+        if (tries % 3 === 0) n.multiplyScalar(0.35).setComponent(long, 1);
+        else n.setComponent(long, n.getComponent(long) * 0.12);
+      }
+      if (n.lengthSq() < 1e-6) continue;
+      n.normalize();
+      const [a, b] = splitPoints(solid, n.toArray(), n.dot(v3(through)));
+      if (a.length < 4 || b.length < 4) continue;
+      const ha = hullPoints(a), hb = hullPoints(b);
+      if (!ha || !hb) continue;
+      solids.splice(0, 1, ha, hb);
+    }
+    if (solids.length < 2) return false;
+
+    const made = [], bulk = solids.reduce((n, p) => n + span(p), 0);
+    for (const solid of solids) {
+      const c = [0, 1, 2].map((a) => solid.reduce((n, p) => n + p[a], 0) / solid.length);
+      const pts = solid.map((p) => p.map((v, a) => v - c[a]));
+      let geo;
+      try {
+        geo = boxUV(new ConvexGeometry(pts.map(v3)), def.tile || 1);
+      } catch {
+        continue;
+      }
+      if (geo.attributes.position.count < 4) continue;
+      const offset = v3(c).applyQuaternion(quat);
+      const p = pos.clone().add(offset);
+      const shard = {
+        part: piece.part, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: p, quat: quat.clone(), pts,
+        mass: (piece.mass * span(solid)) / bulk, colliders: [],
+      };
+      if (!this.launch(shard, piece, offset, velocity, burst)) { geo.dispose(); continue; }
+      const slot = this.shardInstance(piece.mat, def, geo, piece.part.tint);
+      if (slot) {
+        shard.slot = slot;
+        shard.batch = slot.pool.mesh;
+        shard.id = slot.instance;
+        shard.batch.setMatrixAt(shard.id, new THREE.Matrix4().compose(p, quat, new THREE.Vector3(1, 1, 1)));
+        geo.dispose();
+      } else {
+        shard.mesh = new THREE.Mesh(geo, def.shardMaterial || def.material);
+        shard.mesh.position.copy(p);
+        shard.mesh.quaternion.copy(quat);
+        this.group.add(shard.mesh);
+      }
+      made.push(shard);
+    }
+    if (!made.length) return false;
+    this.dispose(piece);
+    this.fx.debris(at, def, 6);
+    return true;
+  }
+
+  /** Give a new shard its body and the motion it inherits. */
+  launch(shard, parent, offset, velocity, burst) {
+    const p = shard.pos;
+    shard.body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y, p.z).setRotation(shard.quat).setLinearDamping(0.05).setAngularDamping(0.3));
+    if (!this.addCollider(shard)) { this.world.removeRigidBody(shard.body); return false; }
+    const w = parent.body.angvel(), v = parent.body.linvel();
+    // rigid rotation carries every shard along: v + w x r
+    const kick = new THREE.Vector3(w.x, w.y, w.z).cross(offset).add(v).add(velocity).addScaledVector(offset.clone().normalize(), burst * rand(0.5, 1.2));
+    kick.clampLength(0, 35);
+    const spin = Math.min(14, 2 + burst * 2);
+    shard.body.setLinvel(kick, true);
+    shard.body.setAngvel({ x: w.x + rand(-spin, spin), y: w.y + rand(-spin, spin), z: w.z + rand(-spin, spin) }, true);
+    Object.assign(shard, { born: this.time, limit: kick.length() + 2, prevSpeed: kick.length(), calm: 0 });
+    this.moving.add(shard);
+    return true;
+  }
+
+  /** Scanned object: cut the real mesh. A worker does it; the piece stays whole for the few frames that takes. */
+  fractureSolid(piece, at, velocity, burst, want, local) {
+    if (piece.breaking) return true;
+    piece.breaking = true;
+    const def = MATERIALS[piece.mat], long = piece.ext.indexOf(Math.max(...piece.ext));
+    const job = { solid: piece.solid, pts: piece.pts, hit: local.toArray(), want, cut: def.cut, long };
+    requestShards(job, (shards) => {
+      piece.breaking = false;
+      if (piece.gone || this.dead || !shards.length) return;
+      this.wake(piece);
+      const pos = new THREE.Vector3().copy(piece.body.translation()), quat = new THREE.Quaternion().copy(piece.body.rotation());
+      let count = 0;
+      for (const { c, solid, pts, share } of shards) {
+        const offset = v3(c).applyQuaternion(quat);
+        const shard = { part: piece.part, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, solid, mass: piece.mass * share, colliders: [] };
+        if (!this.launch(shard, piece, offset, velocity, burst)) continue;
+        shard.mesh = new THREE.Mesh(solidGeometry(solid, piece.part.loose), piece.part.loose);
+        shard.mesh.castShadow = shard.mesh.receiveShadow = true;
+        shard.mesh.position.copy(shard.pos);
+        shard.mesh.quaternion.copy(quat);
+        this.group.add(shard.mesh);
+        count++;
+      }
+      if (!count) return;
+      this.dispose(piece);
+      this.fx.debris(at, def, 8);
+    });
+    return true;
+  }
+
+  /** Bend sheet metal around the impact. */
+  dent(piece, at, dir, depth) {
+    if (piece.solid) {
+      const inv = piece.quat.clone().invert();
+      piece.solid = dentSolid(piece.solid, at.clone().sub(piece.pos).applyQuaternion(inv).toArray(), dir.clone().applyQuaternion(inv).toArray(), 0.04 + depth * 5, depth);
+      piece.mesh.geometry.dispose();
+      piece.mesh.geometry = solidGeometry(piece.solid, piece.part.loose);
+      return;
+    }
+    if (!piece.mesh) {
+      const geo = this.geos.get(piece.geoKey).clone();
+      piece.mesh = new THREE.Mesh(geo, piece.batch.material);
+      piece.mesh.castShadow = piece.mesh.receiveShadow = true;
+      piece.mesh.position.copy(piece.pos);
+      piece.mesh.quaternion.copy(piece.quat);
+      piece.batch.setVisibleAt(piece.id, false);
+      this.group.add(piece.mesh);
+    }
+    const inv = piece.quat.clone().invert();
+    const centre = at.clone().sub(piece.pos).applyQuaternion(inv);
+    const push = dir.clone().applyQuaternion(inv);
+    const pos = piece.mesh.geometry.attributes.position, p = new THREE.Vector3();
+    const radius = 0.45;
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      const d = p.distanceTo(centre);
+      if (d > radius) continue;
+      const k = (1 - d / radius) ** 2 * depth * (0.8 + 0.4 * Math.abs(Math.sin(p.x * 37 + p.y * 53 + p.z * 29)));
+      p.addScaledVector(push, k);
+      pos.setXYZ(i, p.x, p.y, p.z);
+    }
+    pos.needsUpdate = true;
+    piece.mesh.geometry.computeVertexNormals();
+  }
+
+  /**
+   * A blow with energy E (J) and momentum p (kg m/s); `d` is the calibre when it is a bullet.
+   * Returns the energy that flies on out of the other side.
+   */
+  hit(piece, at, dir, { E, p, d }) {
+    if (piece.gone) return E;
+    const def = MATERIALS[piece.mat], brittle = def.tough < 1000;
+    this.measure(piece);
+    let absorbed = E, left = 0;
+    if (d) {
+      ({ absorbed, left } = penetrate(E, d, def.hard, def.sheet ? def.sheet * 2 : piece.part.wall || Math.min(...piece.ext)));
+      p *= 1 - Math.sqrt(left / E); // the bullet only hands over the momentum it lost
+    }
+    // cracks add up; in tough material a bullet spends most of its energy on its own small hole
+    piece.damage = (piece.damage || 0) + absorbed * (d && !brittle ? 0.1 : 1);
+    const crack = crackEnergy(def.tough, piece.section);
+    const push = dir.clone().multiplyScalar(Math.min(9, p / piece.mass));
+    if (piece.damage >= crack && this.fracture(piece, at, push, piece.damage)) {
+      this.fx.sound(def.sound, at, true);
+      return left;
+    }
+    this.fx.sound(def.sound, at, false);
+    if (piece.standing) {
+      // furniture only has to overcome friction, everything built in has to be torn off
+      const held = piece.part.free ? piece.mass * 0.25 : def.bond * piece.face;
+      if (p < held) {
+        if (def.sheet && !d) this.dent(piece, at, dir, Math.min(0.08, dentDepth(E, 250, def.sheet)));
+        else this.fx.decal(piece, at, dir);
+        return left;
+      }
+      this.detach(piece);
+    } else if (d) this.fx.decal(null, at, dir);
+    this.shove(piece, at, dir, p);
+    return left;
+  }
+
+  /** Momentum p along dir at a point: off-centre blows make it spin. */
+  shove(piece, at, dir, p) {
+    this.wake(piece);
+    piece.body.applyImpulseAtPoint(dir.clone().multiplyScalar(p), at, true);
+    const v = piece.body.linvel(), w = piece.body.angvel(), speed = Math.hypot(v.x, v.y, v.z), spin = Math.hypot(w.x, w.y, w.z);
+    if (speed > 25) piece.body.setLinvel({ x: (v.x * 25) / speed, y: (v.y * 25) / speed, z: (v.z * 25) / speed }, true);
+    if (spin > 25) piece.body.setAngvel({ x: (w.x * 25) / spin, y: (w.y * 25) / spin, z: (w.z * 25) / spin }, true);
+    piece.born = this.time;
+    piece.limit = Math.min(25, speed) + 2;
+  }
+
+  /** `peek`: only look; otherwise a sleeping object in the way is woken and the ray meets its real parts. */
+  raycast(origin, dir, peek = false) {
+    for (;;) {
+      const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(origin, dir), 500, true, undefined, RAY, this.player);
+      if (!hit) return null;
+      const object = this.sleepers.get(hit.collider.handle);
+      if (object && !peek) { this.rouse(object); continue; }
+      const point = origin.clone().addScaledVector(dir, hit.timeOfImpact);
+      return { point, normal: new THREE.Vector3().copy(hit.normal), piece: this.byCollider.get(hit.collider.handle), distance: hit.timeOfImpact, object };
+    }
+  }
+
+  /** Explosion of `tnt` kg: pressure breaks, impulse throws, both fall off with distance as measured in real tests. */
+  explode(at, tnt, only) {
+    if (!only) {
+      // the nearest sleeper feels it at once, the others one per frame, as the wave travels
+      const near = [...this.sleepers.values()].map((object) => ({ object, at, tnt, d: object.box.distanceToPoint(at) })).filter((x) => x.d < Math.min(11, blastReach(tnt, 8))).sort((a, b) => a.d - b.d);
+      if (near.length && near[0].d < 1.5) this.rouse(near.shift().object);
+      this.later.push(...near);
+    }
+    const found = new Set();
+    this.world.intersectionsWithShape(at, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Ball(blastReach(tnt, 8)), (collider) => {
+      const piece = this.byCollider.get(collider.handle);
+      if (piece && (!only || piece.owner === only)) found.add(piece);
+      return true;
+    });
+    const waves = [];
+    for (const piece of found) {
+      let near = Infinity, spot = null;
+      for (const c of piece.colliders) {
+        const q = c.projectPoint(at, true), r = q ? at.distanceTo(q.point) : Infinity;
+        if (r < near) { near = r; spot = q.point; }
+      }
+      if (spot) waves.push({ piece, near, spot: new THREE.Vector3().copy(spot) });
+    }
+    waves.sort((a, b) => a.near - b.near);
+    // look before anything moves: what stands behind something solid is mostly spared
+    // seen from a step back, or a charge lying on a wall would find each brick hidden behind its neighbour
+    const eye = at.clone();
+    if (waves.length && waves[0].near < 0.5) eye.addScaledVector(at.clone().sub(waves[0].spot).normalize(), 0.5);
+    for (const w of waves) {
+      if (w.near < 0.4) continue;
+      const dir = w.spot.clone().sub(eye), far = dir.length(), first = this.raycast(eye.clone(), dir.normalize(), true);
+      w.shade = first && first.piece !== w.piece && first.distance < far - 0.1 ? 0.3 : 1;
+    }
+    for (const { piece, near, spot, shade = 1 } of waves) {
+      const def = MATERIALS[piece.mat];
+      this.measure(piece);
+      const wave = blast(tnt, near), pressure = wave.pressure * shade, impulse = wave.impulse * shade;
+      const centre = piece.standing ? piece.pos : new THREE.Vector3().copy(piece.body.translation());
+      const away = centre.clone().sub(at).normalize();
+      const p = impulse * piece.face, speed = Math.min(22, p / piece.mass);
+      if (pressure > def.burst) {
+        const E = crackEnergy(def.tough, piece.section) * Math.min(30, pressure / def.burst);
+        this.queue.push({ piece, at: spot, velocity: away.clone().multiplyScalar(speed), E });
+      } else if (!piece.standing || (piece.part.free ? speed > 0.25 : impulse > def.bond)) {
+        if (piece.standing) this.detach(piece);
+        this.shove(piece, spot, away, speed * piece.mass);
+      } else if (def.sheet && near < 1.5) this.dent(piece, spot, away, 0.05);
+    }
+  }
+
+  /** Break what is waiting, within a slice of the frame: a slow machine gets a longer slice, not a slower explosion. */
+  breakQueued() {
+    const now = performance.now(), until = now + Math.max(FRACTURE_MS, Math.min(60, (now - (this.lastBreak || now)) * 0.3));
+    this.lastBreak = now;
+    let heard = 0;
+    while (this.queue.length && performance.now() < until) {
+      const { piece, at, velocity, E } = this.queue.shift();
+      if (piece.gone) continue;
+      const def = MATERIALS[piece.mat];
+      if (!this.fracture(piece, at, velocity, E)) {
+        this.detach(piece);
+        this.shove(piece, at, velocity.clone().normalize(), velocity.length() * piece.mass);
+      }
+      if (heard++ < 3) this.fx.sound(def.sound, at, true);
+    }
+  }
+
+  /** Tall structures give way when one level loses too much of what carries it. */
+  collapse() {
+    for (const level of weakLevels(this.parts, this.supports, (i) => this.pieces[i].standing)) {
+      let fell = 0;
+      for (const piece of this.pieces) {
+        if (!piece.standing || piece.pos.y < level.y - 0.01 || (level.owner && piece.owner !== level.owner)) continue;
+        if (Math.hypot(piece.pos.x - level.x, piece.pos.z - level.z) > level.reach) continue;
+        const speed = Math.min(6, 0.3 + (piece.pos.y - level.y) * 0.12);
+        this.detach(piece);
+        piece.body.setLinvel({ x: level.lean[0] * speed, y: 0, z: level.lean[1] * speed }, true);
+        piece.limit = speed + 3;
+        fell++;
+      }
+      if (fell > 20) this.fx.collapse();
+    }
+  }
+
+  /** What the hand can lift: loose or merely standing things up to 25 kg. */
+  grabbable(hit) {
+    const p = hit?.piece;
+    if (!p || p.gone || hit.distance > 2.6) return null;
+    this.measure(p);
+    return p.mass <= 25 && Math.max(...p.ext) < 1.6 && (!p.standing || p.part.free) ? p : null;
+  }
+
+  grab(piece) {
+    if (piece.standing) this.detach(piece);
+    this.wake(piece);
+    this.held = piece;
+    for (const c of piece.colliders) c.setCollisionGroups(HELD); // it must not push its carrier around
+  }
+
+  /** Pull the held thing towards `target`; heavy things lag behind the hand. */
+  carry(target, dt) {
+    const p = this.held;
+    if (!p) return;
+    if (p.gone) { this.held = null; return; }
+    this.wake(p);
+    const at = p.body.translation(), k = Math.min(18, 60 / Math.sqrt(p.mass + 4));
+    const v = new THREE.Vector3(target.x - at.x, target.y - at.y, target.z - at.z).multiplyScalar(k).clampLength(0, 9);
+    p.body.setLinvel(v, true);
+    const w = p.body.angvel(), calm = Math.exp(-dt * 8);
+    p.body.setAngvel({ x: w.x * calm, y: w.y * calm, z: w.z * calm }, true);
+    p.born = this.time; p.limit = 12; p.calm = 0; p.prevSpeed = 0;
+    // a quick turn may leave it behind for a moment; caught behind something it slips out of the hand
+    p.stuck = Math.hypot(target.x - at.x, target.y - at.y, target.z - at.z) > 0.8 ? (p.stuck || 0) + dt : 0;
+    if (p.stuck > 0.7) this.release();
+  }
+
+  /** Let go, or throw with the ~120 J an arm can give. */
+  release(dir) {
+    const p = this.held;
+    this.held = null;
+    if (!p || p.gone) return;
+    const small = Math.max(...p.ext) < 0.22;
+    for (const c of p.colliders) c.setCollisionGroups(small ? SMALL : BIG);
+    if (!dir) return;
+    const v = dir.clone().multiplyScalar(Math.min(16, speedOf(120, p.mass + 0.6)));
+    p.body.setLinvel(v, true);
+    p.body.setAngvel({ x: rand(-4, 4), y: rand(-4, 4), z: rand(-4, 4) }, true);
+    p.born = this.time;
+    p.limit = 20;
+    p.prevSpeed = v.length();
+  }
+
+  spawnPlayer(x, z) {
+    this.player = this.world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.3).setTranslation(x, 0.9, z).setCollisionGroups(PLAYER));
+    this.walker = this.world.createCharacterController(0.02);
+    this.walker.enableAutostep(0.45, 0.15, false);
+    this.walker.enableSnapToGround(0.25);
+    this.walker.setApplyImpulsesToDynamicBodies(true);
+    this.walker.setCharacterMass(80);
+  }
+
+  /** Slide the player by `delta`, stopping at walls and stepping over rubble. */
+  movePlayer(delta) {
+    this.walker.computeColliderMovement(this.player, delta, undefined, PLAYER);
+    const move = this.walker.computedMovement(), at = this.player.translation();
+    // debris landing on the player must not press them into the ground
+    const next = { x: at.x + move.x, y: Math.max(0.85, at.y + move.y), z: at.z + move.z };
+    this.player.setTranslation(next);
+    return { ...next, grounded: this.walker.computedGrounded() };
+  }
+
+  /** Doors have to be open when the player gets there. */
+  visit(dt) {
+    if (!this.player || (this.nextVisit = (this.nextVisit || 0) - dt) > 0) return;
+    this.nextVisit = 0.2;
+    const at = new THREE.Vector3().copy(this.player.translation());
+    for (const o of this.sleepers.values()) if (o.enter && o.box.distanceToPoint(at) < 1.6) return this.rouse(o);
+  }
+
+  /** Something heavy came down: what lies below takes the blow. */
+  crush(piece, impact) {
+    const at = piece.pos.clone(), reach = Math.max(...piece.ext) / 2 + 0.25;
+    for (const o of this.sleepers.values()) if (o.box.distanceToPoint(at) < reach) { this.rouse(o); break; }
+    const below = [];
+    this.world.intersectionsWithShape(at, { x: 0, y: 0, z: 0, w: 1 }, new RAPIER.Ball(Math.min(reach, 1.5)), (c) => {
+      const p = this.byCollider.get(c.handle);
+      if (p && p !== piece && p.standing && p.owner !== piece.owner) below.push(p);
+      return below.length < 4;
+    });
+    const E = 0.25 * piece.mass * impact * impact, down = new THREE.Vector3(0, -1, 0);
+    for (const p of below) this.hit(p, p.pos.clone(), down, { E: E / below.length, p: (piece.mass * impact) / below.length });
+  }
+
+  step(dt) {
+    const wave = this.later.shift();
+    if (wave) {
+      this.rouse(wave.object);
+      this.explode(wave.at, wave.tnt, wave.object);
+    }
+    this.visit(dt);
+    this.breakQueued();
+    if (this.dirty) {
+      this.dirty = false;
+      for (const i of floating(this.links, this.grounded, (n) => this.pieces[n].standing)) this.detach(this.pieces[i]);
+      this.collapse();
+      // debris that rested on what just left has to fall too
+      for (const piece of this.resting)
+        if (piece.pos.y > 0.4 && this.freed.some((f) => piece.pos.y > f.y - 0.2 && Math.abs(piece.pos.x - f.x) < 1.2 && Math.abs(piece.pos.z - f.z) < 1.2))
+          this.wake(piece);
+      this.freed.length = 0;
+    }
+    // a slow machine gets slow motion, never a pile-up of catch-up steps
+    this.acc = Math.min(this.acc + dt, STEP * (this.stepCost > 8 ? 1 : 2));
+    let stepped = false;
+    while (this.acc >= STEP) {
+      this.world.timestep = STEP;
+      const t0 = performance.now();
+      this.world.step();
+      this.stepCost = performance.now() - t0;
+      this.acc -= STEP;
+      this.time += STEP;
+      stepped = true;
+    }
+    if (!stepped) return;
+
+    const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+    const landed = [];
+    for (const piece of this.moving) {
+      const body = piece.body;
+      if (body.isSleeping()) { this.freeze(piece); continue; }
+      const v = body.linvel();
+      let speed = Math.hypot(v.x, v.y, v.z);
+      // overlapping parts would otherwise be flung apart by the solver
+      if (this.time - piece.born < 0.4 && speed > piece.limit) {
+        const k = piece.limit / speed;
+        body.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
+        speed = piece.limit;
+      }
+      const t = body.translation();
+      piece.pos.set(t.x, t.y, t.z);
+      piece.quat.copy(body.rotation());
+      if (piece.mesh) {
+        piece.mesh.position.copy(piece.pos);
+        piece.mesh.quaternion.copy(piece.quat);
+      } else piece.batch.setMatrixAt(piece.id, m.compose(piece.pos, piece.quat, one));
+      const impact = piece.prevSpeed - speed;
+      piece.prevSpeed = speed;
+      if (impact > 2.2) landed.push([piece, impact]);
+      if (piece.pos.y < -5) landed.push([piece, -1]);
+      piece.calm = speed < 0.6 ? (piece.calm || 0) + STEP : 0;
+      if (piece.calm > 0.7 || (this.time - piece.born > 5 && speed < 2.5)) this.freeze(piece);
+    }
+    let crushed = 0;
+    for (const [piece, impact] of landed) {
+      if (piece.gone) continue;
+      if (impact < 0) { this.dispose(piece); continue; }
+      const def = MATERIALS[piece.mat];
+      this.fx.sound(def.sound, piece.pos, false, Math.min(1, impact / 8));
+      const E = 0.25 * piece.mass * impact * impact; // half of the lost kinetic energy goes into the piece
+      if (E > 4000 && crushed++ < 3) this.crush(piece, impact);
+      if (E > crackEnergy(def.tough, piece.section)) this.queue.push({ piece, at: piece.pos.clone(), velocity: new THREE.Vector3(), E });
+      else if (impact > 4) this.fx.dust(piece.pos, def, 1);
+    }
+    // keep the body count bounded: oldest small debris goes first
+    let extra = this.moving.size + this.resting.size - gfx.bodies;
+    for (const set of [this.resting, this.moving])
+      for (const piece of set) {
+        if (extra <= 0) break;
+        if (piece.gen > 0) { this.dispose(piece); extra--; }
+      }
+  }
+
+  get progress() {
+    return this.broken / this.total;
+  }
+
+  destroy(scene) {
+    this.dead = true;
+    scene.remove(this.group);
+    this.group.traverse((o) => {
+      if (o.isBatchedMesh) o.dispose();
+      else if (o.isMesh) o.geometry.dispose();
+    });
+    this.geos.forEach((g) => g.dispose());
+    this.world.free();
+  }
+}
+
+const span = (pts) => {
+  let n = 1;
+  for (let a = 0; a < 3; a++) {
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) { if (p[a] < lo) lo = p[a]; if (p[a] > hi) hi = p[a]; }
+    n *= hi - lo + 0.001;
+  }
+  return n;
+};
+
+const middle = (pts) => [0, 1, 2].map((a) => (Math.min(...pts.map((p) => p[a])) + Math.max(...pts.map((p) => p[a]))) / 2);
+
+/** Vertices of the convex hull, or null when the set is flat or degenerate. */
+function hullPoints(points) {
+  let geo;
+  try {
+    geo = new ConvexGeometry(points.map(v3));
+  } catch {
+    return null; // collinear points: three's hull builder throws
+  }
+  const pos = geo.attributes.position;
+  const seen = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const p = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    seen.set(p.map((v) => v.toFixed(3)).join(), p);
+  }
+  geo.dispose();
+  return seen.size >= 4 ? [...seen.values()] : null;
+}

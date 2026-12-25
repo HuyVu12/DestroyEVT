@@ -1,0 +1,335 @@
+// The city: streets, sleeping buildings and cars. One copy of each kind is drawn many times; real parts appear on first contact.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MATERIALS, surface, std, def } from './materials.js';
+import { STRIDE, extremePoints, cells, sortSolid } from './meshcut.js';
+import { partGeometry } from './destruction.js';
+import { structure, kit } from './models.js';
+import { BUILDINGS } from './buildings.js';
+import { solidFrom, unpacked, compileAhead } from './room.js';
+import { gfx } from './gfx.js';
+
+const BLOCK = 38, STREET = 13, PITCH = BLOCK + STREET, KERB = 0.15, HALF = PITCH * 1.5 + STREET / 2;
+const PAINTS = [0xa80f16, 0xe8e9ea, 0x15171c, 0x1d3f7a, 0x8d9297, 0xd9a514], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
+
+// car parts: m how it behaves, mass kg, section m2 that has to crack, wall m a bullet meets
+const CAR = {
+  paint: { m: 'paintRed', mass: 14, section: 0.004, wall: 0.0009 },
+  underside: { m: 'steelDark', mass: 180, section: 0.03, wall: 0.003, anchor: true },
+  frame: { m: 'steelDark', mass: 120, section: 0.02, wall: 0.003 },
+  skirts: { m: 'blackPlastic', mass: 12, section: 0.01, wall: 0.004 }, roof: { m: 'paintBlack', mass: 12, section: 0.002, wall: 0.0009 },
+  seats: { m: 'leather', mass: 60, section: 0.05, wall: 0.1 }, dash: { m: 'blackPlastic', mass: 18, section: 0.02, wall: 0.02 }, steering: { m: 'blackPlastic', mass: 6, section: 0.002, wall: 0.01 },
+  cabinFloor: { m: 'rubber', mass: 40, section: 0.03, wall: 0.005 }, engineCover: { m: 'steelDark', mass: 30, section: 0.02, wall: 0.003 }, axles: { m: 'steelDark', mass: 60, section: 0.01, wall: 0.03 },
+  glass: { m: 'glass', mass: 9, section: 0.02, wall: 0.005 }, headlights: { m: 'headlight', mass: 3, section: 0.003, wall: 0.004 }, taillights: { m: 'tailLight', mass: 3, section: 0.003, wall: 0.004 },
+  mirror: { m: 'blackPlastic', mass: 1.2, section: 0.001, wall: 0.004 }, doorPanel: { m: 'blackPlastic', mass: 8, section: 0.006, wall: 0.006 }, rearInner: { m: 'blackPlastic', mass: 14, section: 0.01, wall: 0.006 }, hoodInner: { m: 'steelDark', mass: 12, section: 0.006, wall: 0.001 },
+  rim: { m: 'alu', mass: 10, section: 0.004, wall: 0.01 }, brake: { m: 'steelDark', mass: 9, section: 0.004, wall: 0.02 }, tyre: { m: 'rubber', mass: 11, section: 0.006, wall: 0.012 },
+  wipers: { m: 'blackPlastic', mass: 1, section: 0.0005, wall: 0.004 }, pedals: { m: 'steelDark', mass: 2, section: 0.001, wall: 0.005 }, plate: { m: 'alu', mass: 0.4, section: 0.0005, wall: 0.001 },
+};
+const carKind = (name) => CAR[Object.keys(CAR).find((k) => name.startsWith(k))] || CAR.paint;
+
+/** What hides under the hood and the floor: engine, gearbox, battery, radiator, springs, exhaust, tank. */
+function machinery() {
+  const { parts, box, cyl } = kit();
+  const b = (...a) => { box(...a); parts[parts.length - 1].sharp = true; };
+  b('alu', 0, 0.42, 1.86, 0.5, 0.24, 0.42); b('steelDark', 0, 0.27, 1.86, 0.44, 0.06, 0.38); b('steelDark', 0, 0.57, 1.86, 0.46, 0.055, 0.2);
+  for (let i = 0; i < 4; i++) { cyl('chrome', -0.165 + i * 0.11, 0.61, 1.86, 0.018, 0.05, 'y', 8); cyl('steel', -0.165 + i * 0.11, 0.46, 2.1, 0.02, 0.07, 'z', 8); cyl('steelDark', -0.165 + i * 0.11, 0.46, 1.62, 0.022, 0.08, 'z', 8); }
+  cyl('steel', 0.29, 0.42, 1.9, 0.07, 0.05, 'x', 14); cyl('steel', 0.29, 0.54, 1.78, 0.045, 0.05, 'x', 14); b('rubber', 0.3, 0.48, 1.84, 0.02, 0.18, 0.03); // pulleys and belt
+  b('blackPlastic', -0.42, 0.5, 1.72, 0.2, 0.18, 0.17); for (const x of [-0.48, -0.36]) cyl('brass', x, 0.605, 1.72, 0.012, 0.03, 'y', 8); // battery
+  b('alu', 0, 0.42, 2.24, 0.8, 0.3, 0.05); cyl('blackPlastic', 0.2, 0.42, 2.19, 0.12, 0.03, 'z', 12); cyl('blackPlastic', -0.2, 0.42, 2.19, 0.12, 0.03, 'z', 12); // radiator, fans
+  b('white', 0.46, 0.52, 1.7, 0.13, 0.15, 0.13); // washer tank
+  b('alu', 0, 0.3, 1.45, 0.3, 0.22, 0.4); cyl('steel', 0, 0.24, 0.2, 0.03, 2.1, 'z', 10); b('steelDark', 0, 0.26, -1.3, 0.24, 0.2, 0.26); // gearbox, shaft, differential
+  cyl('steel', 0.3, 0.17, 0.1, 0.03, 2.6, 'z', 10); cyl('steelDark', 0.3, 0.2, -1.55, 0.09, 0.4, 'z', 12); cyl('chrome', 0.3, 0.2, -1.84, 0.035, 0.2, 'z', 10); // exhaust
+  b('steelDark', -0.3, 0.26, -0.85, 0.5, 0.18, 0.4); // tank
+  for (const z of [1.48, -1.31]) for (const x of [-0.7, 0.7]) { cyl('steel', x, 0.5, z, 0.018, 0.4, 'y', 8); for (let k = 0; k < 5; k++) cyl('paintYellow', x, 0.4 + k * 0.05, z, 0.05, 0.016, 'y', 10); b('steelDark', x * 0.72, 0.3, z, 0.4, 0.04, 0.08); }
+  return parts.map((p) => ({ ...p, inner: true }));
+}
+
+let ready;
+/** Loads once; later calls return the same city. */
+export const loadCity = (renderer, scene, camera) => (ready ??= build(renderer, scene, camera).catch((e) => { ready = null; throw e; }));
+
+async function build(renderer, scene, camera) {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const [carFile, propFile] = await Promise.all([loader.loadAsync('assets/city/car.glb'), loader.loadAsync('assets/city/props.glb')]);
+  const city = (name, extra) => surface('city/' + name, 'webp', extra);
+  const brickLike = { sound: 'brick', cut: undefined };
+  Object.assign(MATERIALS, {
+    stucco: def(city('stucco'), { tile: 2.4, rho: 1500, tough: 9000, hard: 70, burst: 600, bond: 1400, pieces: 7, dust: 0xd9d4c8, ...brickLike, jitter: 0.02 }),
+    precast: def(city('precast', { color: 0xc9cbcc }), { tile: 3, rho: 2200, tough: 14000, hard: 130, burst: 1300, bond: 2500, pieces: 6, dust: 0xbab7b0, ...brickLike }),
+    facade: def(city('facade', { color: 0xffe6d8 }), { tile: 1.8, rho: 1800, tough: 8000, hard: 90, burst: 700, bond: 1500, pieces: 7, dust: 0xa8674f, ...brickLike, jitter: 0.05 }),
+    shutter: def(city('shutter', { metalness: 0.5 }), { tile: 1.6, rho: 700, tough: 5e5, hard: 700, burst: 300, bond: 700, sheet: 0.001, sound: 'metal' }),
+    frame: def(std(0x23272b, 0.45, 0.6), { rho: 900, tough: 3e5, hard: 450, burst: 700, bond: 700, sheet: 0.002, sound: 'metal' }),
+    cityGlass: { ...MATERIALS.glass, material: std(0x27363d, 0.05, 0.25, { transparent: true, opacity: 0.74, envMapIntensity: 1.5 }) },
+    curtain: def(std(0xcfc8b8, 0.95), { rho: 100, tough: 20000, hard: 5, burst: 60, bond: 20, jitter: 0.12 }),
+    awning: def(std(0x9c2f28, 0.9), { rho: 120, tough: 20000, hard: 6, burst: 60, bond: 120, jitter: 0.25 }),
+    sign: def(std(0xffffff, 0.5, 0, { map: signs() }), { rho: 300, tough: 3000, hard: 40, burst: 60, bond: 200, jitter: 0.01 }),
+  });
+
+  // ---------- kinds of things ----------
+  const kinds = {};
+  /** `far`: what is drawn while it sleeps, one geometry per material. */
+  const kind = (name, parts, supports = {}, extra = {}) => {
+    const bins = new Map(), put = (m, g) => { if (!bins.has(m)) bins.set(m, []); bins.get(m).push(g); };
+    const box = new THREE.Box3();
+    for (const p of parts) {
+      const at = new THREE.Matrix4().compose(new THREE.Vector3(...p.p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.r)), new THREE.Vector3(1, 1, 1));
+      const g = p.s === 'mesh' ? null : partGeometry(p, 1).applyMatrix4(at);
+      if (g) { g.computeBoundingBox(); if (!p.inner) box.union(g.boundingBox); } else for (const q of p.pts) box.expandByPoint(new THREE.Vector3(...q).applyMatrix4(at));
+      if (extra.far || p.inner) continue;
+      if (g) put(MATERIALS[p.m].material, g);
+      else for (const [m, part] of split(p.solid, p.baked)) put(m, part.applyMatrix4(at));
+    }
+    const far = extra.far || [...bins].map(([material, list]) => ({ material, geometry: mergeGeometries(list) }));
+    const { links, grounded } = structure(parts, 0.02);
+    kinds[name] = { name, parts, links, grounded, supports, box, far, ...extra };
+  };
+  for (const [name, make] of Object.entries(BUILDINGS)) { const { parts, supports } = make(); kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material }); }
+
+  /** A mesh from a file as one breakable part. */
+  const scan = (node, how, look) => {
+    node.updateMatrixWorld(true);
+    const list = [];
+    node.traverse((o) => { if (o.isMesh) list.push(Object.assign(new THREE.Mesh(unpacked(o.geometry), look(o.material)), { matrixWorld: o.matrixWorld })); });
+    const materials = [], made = solidFrom(list, materials), solid = sortSolid(made.solid), broken = MATERIALS[how.m].shardMaterial || MATERIALS[how.m].material;
+    let hulls;
+    const all = [...materials, broken];
+    return { s: 'mesh', name: node.name, p: made.centre.toArray(), r: [0, 0, 0], solid, pts: extremePoints(solid), get cells() { return (hulls ??= cells(solid)); }, baked: all, loose: all, ...how };
+  };
+
+  // cars: every plain colour sits in the vertices, so six materials draw all of it
+  const tone = (roughness, metalness, more) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, ...more });
+  const look = {
+    trim: tone(0.42, 0.1), metal: tone(0.22, 1), rubber: tone(0.85, 0), glass: tone(0.03, 0.3, { color: 0x1c2529, transparent: true, opacity: 0.62, envMapIntensity: 1.6 }),
+    head: tone(0.1, 0.2, { emissive: 0xbfd0ff, emissiveIntensity: 0.7 }), tail: tone(0.15, 0.1, { emissive: 0x500004 }),
+  };
+  const gloss = (color) => new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: 0.38, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const inside = std(0x1b1c1e, 0.8, 0.3, { vertexColors: true });
+  const near = PAINTS.map(gloss), white = gloss(0xffffff);
+  const nodes = [...carFile.scene.children], shell = [];
+  for (const n of nodes) {
+    if (n.name === 'far') continue;
+    const p = scan(n, carKind(n.name), (m) => (m.name === 'paint' ? white : look[m.name]));
+    p.baked = p.loose = [...p.baked.slice(0, -1), inside];
+    shell.push(p);
+  }
+  const farCar = [];
+  nodes.find((n) => n.name === 'far').traverse((o) => { if (o.isMesh) farCar.push({ material: o.material.name === 'paint' ? white : look[o.material.name], geometry: unpacked(o.geometry).applyMatrix4(o.matrixWorld) }); });
+  kind('car', [...shell, ...machinery()], {}, { far: farCar, tinted: white, paint: true });
+
+  // street furniture
+  const prop = (name) => propFile.scene.children.find((c) => c.name.startsWith(name)), same = (m) => m;
+  const planted = (node, scale = 1) => { const b = new THREE.Box3().setFromObject(node), c = b.getCenter(new THREE.Vector3()); node.scale.multiplyScalar(scale); node.position.set(node.position.x - c.x * scale, (node.position.y - b.min.y) * scale, node.position.z - c.z * scale); return node; };
+  const single = (name, file, how, scale) => kind(name, [scan(planted(prop(file), scale), how, same)]);
+  single('lamp', 'street_lamp_01', { m: 'steelDark', mass: 90, section: 0.0022, wall: 0.005 }, 1.35);
+  single('hydrant', 'fire_hydrant', { m: 'steelDark', mass: 70, section: 0.006, wall: 0.03 });
+  single('bin', 'metal_trash_can', { m: 'steel', mass: 12, section: 0.002, wall: 0.001, free: true });
+  single('cabinet', 'utility_box_02', { m: 'steel', mass: 60, section: 0.004, wall: 0.002 });
+  {
+    const node = prop('jacaranda_tree'), wood = node.clone(), leaves = node.clone(), T = 0.44;
+    const only = (o, test) => { const drop = []; o.traverse((m) => m.isMesh && !test(m.material.name) && drop.push(m)); drop.forEach((m) => m.removeFromParent()); o.scale.multiplyScalar(T); return o; };
+    const trunk = scan(only(wood, (n) => !/leaves/.test(n)), { m: 'wood', mass: 260, section: 0.05, wall: 0.25 }, same);
+    const crown = scan(only(leaves, (n) => /leaves/.test(n)), { m: 'plant', mass: 60, section: 1, wall: 0.05, ghost: true, soft: true }, same);
+    trunk.p[1] += 0.02;
+    kind('tree', [trunk, crown]);
+    kinds.tree.box = new THREE.Box3(new THREE.Vector3(-0.35, 0, -0.35), new THREE.Vector3(0.35, 3, 0.35)).translate(new THREE.Vector3(-node.position.x, 0, 0)); // walk and shoot under the crown
+  }
+  {
+    const { parts, box } = kit();
+    for (const x of [-0.7, 0.7]) { box('steelDark', x, 0.21, 0, 0.07, 0.42, 0.45, { sharp: true }); box('steelDark', x, 0.66, -0.22, 0.06, 0.5, 0.05, { sharp: true }); }
+    for (let i = 0; i < 4; i++) box('wood', 0, 0.445, -0.17 + i * 0.12, 1.8, 0.045, 0.105, { sharp: true });
+    for (let i = 0; i < 2; i++) box('wood', 0, 0.62 + i * 0.18, -0.17, 1.8, 0.13, 0.04, { sharp: true });
+    kind('bench', parts);
+  }
+
+  // ---------- plan ----------
+  const plan = [], put = (name, x, z, turn = 0, y = KERB, colour) => plan.push({ name, x, y, z, turn, colour });
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, any = (list) => list[Math.floor(random() * list.length)];
+  // rows of houses, each row 34 m or less
+  const ROWS = [['flats', 'office'], ['tube4', 'tube3', 'tube4', 'flats'], ['office', 'shops'], ['shops', 'tube3', 'tube4', 'tube3'], ['tube3', 'office', 'tube4', 'tube3'], ['flats', 'shops']];
+  let row = 0;
+  for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
+    const X = bx * PITCH, Z = bz * PITCH;
+    if (bx || bz) for (const s of [1, -1]) {
+      const names = ROWS[row++ % ROWS.length], wide = names.map((n) => kinds[n].box.max.x - kinds[n].box.min.x), total = wide.reduce((a, b) => a + b, 0) + (names.length - 1) * 0.3;
+      let x = X - total / 2;
+      names.forEach((n, i) => {
+        const depth = n === 'office' ? 14 : n === 'flats' ? 11 : n === 'shops' ? 10 : 12;
+        put(n, x + wide[i] / 2, Z + s * (BLOCK / 2 - 3.1 - depth / 2), s > 0 ? 0 : 2, KERB, any(WALLS));
+        x += wide[i] + 0.3;
+      });
+    }
+    const e = BLOCK / 2 - 0.7;
+    for (const s of [1, -1]) {
+      for (const t of [-15, 0, 15]) put('lamp', X + t, Z + s * e, s > 0 ? 0 : 2);
+      for (const t of [-8, 8]) put('tree', X + t + random(), Z + s * (e - 0.3), any([0, 1, 2, 3]));
+      put('hydrant', X + s * 12, Z + s * e, any([0, 1, 2, 3])); put('bin', X - s * 5, Z + s * (e - 0.1), 0); put('cabinet', X + s * 4, Z + s * (e - 0.1), s > 0 ? 0 : 2);
+      put('bench', X - s * 11, Z + s * (e - 0.4), s > 0 ? 0 : 2);
+      put('tree', X + s * (e - 0.3), Z + 6 * s, any([0, 1, 2, 3]));
+    }
+    if (!bx && !bz) for (const [x, z] of [[-9, -8], [9, -9], [-10, 8], [8, 9], [0, -11], [1, 12]]) put('tree', x, z, any([0, 1, 2, 3]));
+    if (!bx && !bz) for (let k = 0; k < 4; k++) put('bench', [0, 5, 0, -5][k], [5, 0, -5, 0][k], k);
+  }
+  // cars along the kerbs and a few in the lanes
+  const spots = [];
+  for (const k of [-1.5, -0.5, 0.5, 1.5]) for (let u = -70; u <= 70; u += 7.5) for (const s of [1, -1]) {
+    if (Math.abs((((u + PITCH * 1.5) % PITCH) + PITCH) % PITCH) < 11 || Math.abs((((u + PITCH * 1.5) % PITCH) + PITCH) % PITCH - PITCH) < 11) continue; // keep crossings free
+    spots.push([k, u, s]);
+  }
+  for (const [k, u, s] of spots) {
+    const chance = random(), lane = k * PITCH + s * (STREET / 2 - 1.4), colour = Math.floor(random() * PAINTS.length);
+    if (chance < 0.2) put('car', u, lane, s > 0 ? 1 : 3, 0, colour);
+    else if (chance < 0.3) put('car', lane, u, s > 0 ? 0 : 2, 0, colour);
+  }
+
+  // ---------- ground and skyline ----------
+  const shellGroup = new THREE.Group();
+  const flat = (w, d, x, z, y, material, tile) => {
+    const g = new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, z), p = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / tile, -p.getZ(i) / tile);
+    return { material, geometry: g.toNonIndexed() };
+  };
+  const asphalt = city('asphalt', { color: 0xb4b4b8 }), pave = city('pave'), grass = city('grass', { color: 0xb8c49a }), line = std(0xd6d6d0, 0.8, 0, { polygonOffset: true, polygonOffsetFactor: -2 }), stone = std(0x9a9a97, 0.85);
+  const sheets = [flat(640, 640, 0, 0, 0, asphalt, 4.5)], statics = [];
+  for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
+    const X = bx * PITCH, Z = bz * PITCH;
+    sheets.push(flat(BLOCK, BLOCK, X, Z, KERB, pave, 3));
+    if (!bx && !bz) for (const [x, z] of [[-9.6, -9.6], [9.6, -9.6], [-9.6, 9.6], [9.6, 9.6]]) sheets.push(flat(15, 15, x, z, KERB + 0.012, grass, 5));
+    for (const [w, d, x, z] of [[BLOCK + 0.3, 0.16, 0, BLOCK / 2 + 0.07], [BLOCK + 0.3, 0.16, 0, -BLOCK / 2 - 0.07], [0.16, BLOCK, BLOCK / 2 + 0.07, 0], [0.16, BLOCK, -BLOCK / 2 - 0.07, 0]]) sheets.push({ material: stone, geometry: new THREE.BoxGeometry(w, KERB * 2 + 0.01, d).translate(X + x, 0, Z + z).toNonIndexed() });
+    const solid = new THREE.BoxGeometry(BLOCK + 0.3, KERB, BLOCK + 0.3).translate(X, KERB / 2, Z);
+    statics.push({ vertices: Float32Array.from(solid.attributes.position.array), indices: Uint32Array.from(solid.index.array) });
+  }
+  for (const k of [-1.5, -0.5, 0.5, 1.5]) for (let u = -HALF; u < HALF; u += 5) {
+    const inCross = [-1.5, -0.5, 0.5, 1.5].some((c) => Math.abs(u + 1.2 - c * PITCH) < STREET / 2 + 4);
+    if (inCross) continue;
+    sheets.push(flat(2.4, 0.14, u + 1.2, k * PITCH, 0.006, line, 1), flat(0.14, 2.4, k * PITCH, u + 1.2, 0.006, line, 1));
+  }
+  for (const a of [-1.5, -0.5, 0.5, 1.5]) for (const b of [-1.5, -0.5, 0.5, 1.5]) for (const s of [1, -1]) for (let i = 0; i < 9; i++) {
+    const o = -STREET / 2 + 1.3 + i * 1.3;
+    sheets.push(flat(0.55, 2.6, a * PITCH + o, b * PITCH + s * (STREET / 2 + 1.9), 0.006, line, 1), flat(2.6, 0.55, a * PITCH + s * (STREET / 2 + 1.9), b * PITCH + o, 0.006, line, 1));
+  }
+  const merge = new Map();
+  for (const { material, geometry } of sheets) { if (!merge.has(material)) merge.set(material, []); merge.get(material).push(geometry); }
+  for (const [m, list] of merge) { const mesh = new THREE.Mesh(mergeGeometries(list), m); mesh.receiveShadow = true; shellGroup.add(mesh); }
+  // houses beyond the edge of the map are only a backdrop
+  const tower = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), sky = new THREE.InstancedMesh(tower, std(0xffffff, 0.7, 0.1, { map: windows() }), 64), m4 = new THREE.Matrix4();
+  for (let i = 0; i < 64; i++) {
+    const side = i % 4, u = -110 + ((i >> 2) / 15) * 220, out = HALF + 14 + random() * 22, [x, z] = [[u, out], [u, -out], [out, u], [-out, u]][side];
+    sky.setMatrixAt(i, m4.makeScale(12 + random() * 7, 12 + random() * 26, 12 + random() * 7).setPosition(x, 0, z));
+    sky.setColorAt(i, new THREE.Color(any(WALLS)).lerp(new THREE.Color(0x9aa3aa), random()));
+  }
+  shellGroup.add(sky);
+  shellGroup.visible = false;
+  scene.add(shellGroup);
+
+  // ---------- sleeping copies ----------
+  const crowd = new Map(), hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (const p of plan) { if (!crowd.has(p.name)) crowd.set(p.name, []); crowd.get(p.name).push(p); }
+  for (const [name, list] of crowd) for (const f of kinds[name].far) {
+    const mesh = new THREE.InstancedMesh(f.geometry, f.material, list.length);
+    mesh.castShadow = !f.material.transparent; mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // spread over the whole map anyway
+    const tinted = f.material === kinds[name].tinted;
+    list.forEach((p, i) => { p.slot = i; if (tinted) mesh.setColorAt(i, new THREE.Color(kinds[name].paint ? PAINTS[p.colour] : p.colour)); });
+    (kinds[name].crowd ??= []).push(mesh);
+    shellGroup.add(mesh);
+  }
+
+  const UP = new THREE.Vector3(0, 1, 0);
+  const objectOf = (p) => {
+    const k = kinds[p.name], q = new THREE.Quaternion().setFromAxisAngle(UP, (p.turn * Math.PI) / 2), at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q, new THREE.Vector3(1, 1, 1));
+    return {
+      name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(at),
+      show(on) { for (const mesh of k.crowd) { mesh.setMatrixAt(p.slot, on ? at : hidden); mesh.instanceMatrix.needsUpdate = true; } },
+      unpack() {
+        const id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
+        const swap = (list) => (k.paint ? list.map((m) => (m === white ? near[p.colour] : m)) : list);
+        const parts = k.parts.map((part) => {
+          const own = Object.create(part);
+          own.p = v.set(...part.p).applyMatrix4(at).toArray();
+          e.setFromQuaternion(r.copy(q).multiply(new THREE.Quaternion().setFromEuler(e.set(...part.r))));
+          own.r = [e.x, e.y, e.z];
+          if (part.bear) own.bear = part.bear + id;
+          if (part.m === 'stucco') own.tint = p.colour;
+          if (part.s === 'mesh') { own.baked = swap(part.baked); own.loose = swap(part.loose); }
+          return own;
+        });
+        const supports = {};
+        for (const [name, s] of Object.entries(k.supports)) supports[name + id] = { ...s, x: p.x, z: p.z, owner: this };
+        return { parts, links: k.links, grounded: k.grounded, supports };
+      },
+    };
+  };
+  const objects = plan.map(objectOf);
+  const show = (on) => { shellGroup.visible = on; };
+
+  // shaders for everything that can appear, before the first frame
+  const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
+  const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
+  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign']) {
+    const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
+    b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
+    add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
+  }
+  for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));
+  shellGroup.visible = true;
+  scene.add(warm);
+
+  return {
+    show,
+    async compile() { await compileAhead(renderer, scene, camera); scene.remove(warm); },
+    model() {
+      const cars = objects.filter((o) => o.name === 'car'), trees = objects.filter((o) => o.name === 'tree');
+      const skip = new Set([...cars.filter((_, i) => i % 10 >= gfx.cars * 10), ...trees.filter((_, i) => i % 10 >= gfx.trees * 10)]);
+      skip.forEach((o) => o.show(false));
+      return {
+        parts: [], objects: objects.filter((o) => !skip.has(o)), statics, scale: 1, shadow: 46, follow: true,
+        spawn: { x: 6, z: PITCH / 2, aimX: -30, aimY: 3.2, aimZ: PITCH / 2 + 14 },
+        fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),
+      };
+    },
+    /** One car on the test ground. */
+    car() {
+      const own = { slot: 0, name: 'car', x: 0, y: 0, z: 0, turn: 1, colour: 0 }, { parts } = Object.assign(objectOf(own), { id: 0 }).unpack();
+      return { parts, scale: 1, spawn: { x: 2.6, z: 4.6, aimY: 0.6 }, shadow: 7 };
+    },
+  };
+}
+
+/** One drawable geometry per material of a scanned solid. */
+function split(solid, materials) {
+  const T = STRIDE * 3, out = [];
+  for (let from = 0, t = 0; t < solid.mat.length; t++) if (solid.mat[t + 1] !== solid.mat[t]) {
+    const d = solid.data, n = (t + 1 - from) * 3, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const o = from * T + i * STRIDE; for (let a = 0; a < 3; a++) { pos[i * 3 + a] = d[o + a]; nor[i * 3 + a] = d[o + 3 + a]; } uv[i * 2] = d[o + 6]; uv[i * 2 + 1] = d[o + 7]; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    out.push([materials[solid.mat[t]], g]);
+    from = t + 1;
+  }
+  return out;
+}
+
+function picture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const signs = () => picture(1024, 1024, (g) => {
+  [['PHỞ BÒ', '#8f1d18', '#ffe9b8'], ['CÀ PHÊ', '#2d1f16', '#f1e3cf'], ['TẠP HOÁ', '#14508c', '#ffffff'], ['NHÀ THUỐC', '#e9f1ea', '#11713a'], ['SỬA XE', '#d9a514', '#1a1a1a'], ['BÁNH MÌ', '#c4541c', '#fff4dc']].forEach(([t, back, ink], i) => {
+    const y = 1024 - ((i + 1) * 1024) / 6;
+    g.fillStyle = back; g.fillRect(0, y, 1024, 171);
+    g.strokeStyle = ink; g.lineWidth = 5; g.strokeRect(14, y + 13, 996, 145);
+    g.fillStyle = ink; g.font = '800 112px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 512, y + 90);
+  });
+});
+const windows = () => picture(256, 512, (g) => {
+  g.fillStyle = '#d5d3cd'; g.fillRect(0, 0, 256, 512);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 5; x++) { g.fillStyle = `hsl(205 18% ${22 + Math.random() * 20}%)`; g.fillRect(12 + x * 49, 16 + y * 62, 32, 38); g.fillStyle = '#a9a7a1'; g.fillRect(8 + x * 49, 55 + y * 62, 40, 4); }
+});

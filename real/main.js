@@ -1,0 +1,1006 @@
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { MODELS } from './models.js';
+import { gfx, LEVELS, TOUCH } from './gfx.js';
+import { World, initPhysics } from './destruction.js';
+import { loadWeapons, grenadeModel } from './weapons.js';
+import { initAudio, play, rumble, toggleMute } from './sound.js';
+import { Player } from './player.js';
+import { loadRoom, compileAhead } from './room.js';
+import { ARMS, energy, speedAfter } from './physics.js';
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = (id) => document.getElementById(id);
+
+// ---------- renderer, sky, ground ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false; // redrawn only while something moves, see frame()
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xb4c4d6, 90, 420);
+scene.background = new THREE.Color(0x9db8d8);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.08, 1000);
+const viewScene = new THREE.Scene();
+const viewCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 10);
+loadRoom(renderer, scene).catch(() => {}); // start the big download first; load() reports a failure
+const skyReady = new HDRLoader().loadAsync('assets/sky.hdr').then((sky) => {
+  sky.mapping = THREE.EquirectangularReflectionMapping;
+  scene.background = scene.environment = viewScene.environment = sky;
+});
+scene.environmentIntensity = 0.85;
+
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+sun.position.set(8, 14, 9);
+sun.castShadow = true;
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+const viewSun = new THREE.DirectionalLight(0xfff0d8, 1.1);
+viewSun.position.set(2, 4, 3);
+viewScene.add(viewSun);
+const flash = new THREE.PointLight(0xffa640, 0, 30);
+scene.add(flash);
+const viewFlash = new THREE.PointLight(0xffb050, 0, 4);
+viewScene.add(viewFlash);
+
+const texLoader = new THREE.TextureLoader();
+const groundMap = (name, color) => {
+  const t = texLoader.load(`assets/ground_${name}.jpg`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(200, 200);
+  t.anisotropy = 16;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(400, 72),
+  new THREE.MeshStandardMaterial({ color: 0x8d8d8d, map: groundMap('col', true), normalMap: groundMap('nor'), roughnessMap: groundMap('rough') }),
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const player = new Player(camera);
+
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const viewPass = new RenderPass(viewScene, viewCamera); // weapon drawn on top so it never clips into walls
+viewPass.clear = false;
+viewPass.clearDepth = true;
+composer.addPass(viewPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.4, 3);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  camera.aspect = viewCamera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 82 : 70; // tall screens need a wider view
+  camera.updateProjectionMatrix();
+  viewCamera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- picture quality ----------
+let shadowDue = true, frames = 0;
+let auto = true, full = 1, sharp = 1, slow = 0, quick = 0, patience = 3, calmFor = 0;
+function setRatio() {
+  renderer.setPixelRatio(full * sharp);
+  composer.setPixelRatio(full * sharp);
+}
+function setLevel(name) {
+  if (gfx.name === name) return;
+  Object.assign(gfx, LEVELS[name], { name });
+  full = Math.min(devicePixelRatio, gfx.ratio);
+  sharp = 1;
+  slow = quick = 0;
+  for (const target of [composer.renderTarget1, composer.renderTarget2]) { target.samples = gfx.samples; target.dispose(); }
+  bloom.enabled = gfx.bloom;
+  sun.shadow.mapSize.setScalar(gfx.shadow);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  shadowDue = true;
+  setRatio();
+  if (targetName) haze();
+}
+/** 'auto' starts in the middle and steps down when the machine cannot follow. */
+function chooseLevel(choice) {
+  auto = choice === 'auto';
+  setLevel(auto ? (TOUCH ? 'low' : 'mid') : choice);
+}
+// a machine that cannot keep up draws fewer pixels instead of fewer frames
+function adapt(dt) {
+  if (dt >= 0.05) return; // a single hiccup says nothing about the picture size
+  slow = dt > 0.0215 ? slow + dt : Math.max(0, slow - dt * 2);
+  quick = dt < 0.0185 ? quick + dt : 0;
+  if (slow > 0.35) {
+    if (sharp > gfx.floor) { sharp = Math.max(gfx.floor, sharp * 0.85); patience = Math.min(30, patience * 1.6); }
+    else if (auto && gfx.name !== 'low' && (calmFor += slow) > 3) { calmFor = 0; return setLevel('low'); }
+  } else if (quick > patience && sharp < 1) { sharp = Math.min(1, sharp * 1.12); calmFor = 0; }
+  else return;
+  slow = quick = 0;
+  setRatio();
+}
+
+// ---------- effects ----------
+function softTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  // clumped blobs read as smoke instead of a perfect disc
+  for (let i = 0; i < 26; i++) {
+    const x = 64 + rand(-28, 28), y = 64 + rand(-28, 28), r = rand(14, 34);
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, 'rgba(255,255,255,0.35)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(c);
+}
+const soft = softTexture();
+const sprites = Array.from({ length: 260 }, () => {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, depthWrite: false }));
+  s.visible = false;
+  scene.add(s);
+  return { s, life: 0 };
+});
+let nextSprite = 0;
+function sprite(at, { color, size, grow = 1, life, speed = 0, rise = 0, opacity = 0.8, glow = 0 }) {
+  const p = sprites[nextSprite++ % sprites.length];
+  p.s.position.copy(at);
+  p.s.material.color.set(color).multiplyScalar(glow || 1);
+  p.s.material.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;
+  p.s.material.rotation = rand(0, 6.3);
+  p.s.material.opacity = opacity;
+  p.s.visible = true;
+  p.vel = new THREE.Vector3(rand(-1, 1), rand(-0.4, 1), rand(-1, 1)).multiplyScalar(speed);
+  Object.assign(p, { life, max: life, size, grow, rise, opacity });
+}
+
+const chipGeo = new THREE.TetrahedronGeometry(1);
+const chipMats = new Map();
+const chips = [];
+function chip(at, color, size, speed, life, glow = 0, gravity = 14) {
+  if (chips.length > 350) return;
+  const key = color + ':' + glow;
+  if (!chipMats.has(key)) {
+    const mat = glow ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+    if (glow) mat.color.multiplyScalar(glow);
+    chipMats.set(key, mat);
+  }
+  const m = new THREE.Mesh(chipGeo, chipMats.get(key));
+  m.position.copy(at);
+  m.rotation.set(rand(0, 6), rand(0, 6), 0);
+  scene.add(m);
+  const vel = new THREE.Vector3(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).multiplyScalar(speed);
+  chips.push({ m, vel, life, size: size * rand(0.5, 1.5), gravity });
+}
+
+const holeGeo = new THREE.PlaneGeometry(0.06, 0.06), craterGeo = new THREE.PlaneGeometry(0.11, 0.11), scarGeo = new THREE.PlaneGeometry(1.7, 1.7);
+
+/** Ragged blob: radius wobbles with a few random harmonics. */
+function blob(g, size, radius, wobble) {
+  const a = [3, 5, 8, 13].map((n) => [n, rand(0, 6), rand(0.4, 1) / Math.sqrt(n)]);
+  g.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const t = (i / 160) * Math.PI * 2, r = radius * (1 + wobble * a.reduce((s, [n, p, k]) => s + Math.sin(t * n + p) * k, 0));
+    g.lineTo(size / 2 + Math.cos(t) * r, size / 2 + Math.sin(t) * r);
+  }
+  g.closePath();
+}
+function decalMaterial(size, draw, rough = 1) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: rough, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+}
+const grit = (g, size, n, colors, reach) => {
+  for (let i = 0; i < n; i++) {
+    const t = rand(0, 6.3), r = Math.abs(rand(-1, 1) * rand(0, 1)) * reach;
+    g.fillStyle = colors[(Math.random() * colors.length) | 0];
+    g.fillRect(size / 2 + Math.cos(t) * r, size / 2 + Math.sin(t) * r, rand(1, 3), rand(1, 3));
+  }
+};
+// bullet in wood, metal, cloth: torn bright edge around a black channel
+const holeMat = decalMaterial(128, (g, s) => {
+  for (let i = 0; i < 26; i++) {
+    const t = rand(0, 6.3), r = rand(22, 44);
+    g.strokeStyle = i % 3 ? 'rgba(20,15,11,.75)' : 'rgba(205,180,148,.8)';
+    g.lineWidth = rand(1.5, 5);
+    g.beginPath(); g.moveTo(s / 2, s / 2); g.lineTo(s / 2 + Math.cos(t) * r, s / 2 + Math.sin(t) * r); g.stroke();
+  }
+  blob(g, s, 25, 0.2); g.fillStyle = 'rgba(30,22,16,.9)'; g.fill();
+  blob(g, s, 17, 0.12); g.fillStyle = '#030202'; g.fill();
+});
+// bullet in plaster: chipped pale rim, dark channel
+const craterMat = decalMaterial(128, (g, s) => {
+  blob(g, s, 40, 0.22); g.fillStyle = 'rgba(120,112,102,.55)'; g.fill();
+  blob(g, s, 32, 0.2); g.fillStyle = '#d9d4ca'; g.fill();
+  blob(g, s, 20, 0.2); g.fillStyle = '#a39c90'; g.fill();
+  blob(g, s, 11, 0.15); g.fillStyle = '#1b1815'; g.fill();
+  grit(g, s, 120, ['rgba(230,226,218,.8)', 'rgba(90,84,76,.6)'], 46);
+});
+const soot = (g, s) => {
+  const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  r.addColorStop(0, 'rgba(12,10,9,.92)'); r.addColorStop(0.45, 'rgba(20,17,15,.6)'); r.addColorStop(1, 'rgba(30,26,22,0)');
+  g.fillStyle = r; g.fillRect(0, 0, s, s);
+};
+const sootMat = decalMaterial(256, soot);
+const scarMat = decalMaterial(512, soot);
+const brickImage = new Image();
+brickImage.onload = () => {
+  const c = scarMat.map.image, g = c.getContext('2d'), s = 512;
+  blob(g, s, 165, 0.2); g.fillStyle = '#cfc9be'; g.fill(); // edge of the broken plaster
+  g.save();
+  blob(g, s, 140, 0.24); g.clip();
+  g.drawImage(brickImage, 0, 0, s, s);
+  g.globalCompositeOperation = 'multiply'; soot(g, s);
+  g.restore();
+  grit(g, s, 500, ['rgba(205,199,188,.9)', 'rgba(70,62,54,.7)'], 230);
+  scarMat.map.needsUpdate = true;
+};
+brickImage.src = 'assets/brick_col.jpg';
+const decals = [];
+let surfaceNormal = null, trauma = 0, freeze = 0;
+
+const fx = {
+  collapse() {
+    rumble(1);
+    play('brick', { vol: 1, rate: 0.5, wet: 1 });
+    play('metal', { vol: 1, rate: 0.45, wet: 1, delay: 0.15 });
+    trauma = 1;
+  },
+  left(piece) {
+    if (targetName === 'room') room.clear(piece);
+  },
+  decal(piece, at, dir) {
+    if (!surfaceNormal) return;
+    this.mark(holeGeo, holeMat, at, surfaceNormal, piece);
+  },
+  mark(geo, mat, at, normal, piece) {
+    const d = new THREE.Mesh(geo, mat);
+    d.position.copy(at).addScaledVector(normal, 0.002 + decals.length * 0.00002);
+    d.lookAt(d.position.clone().add(normal));
+    d.rotateZ(rand(0, 6));
+    d.receiveShadow = true;
+    scene.add(d);
+    decals.push({ d, piece });
+    if (decals.length > 160) scene.remove(decals.shift().d);
+  },
+  undecal(piece) {
+    for (let i = decals.length - 1; i >= 0; i--)
+      if (decals[i].piece === piece) { scene.remove(decals[i].d); decals.splice(i, 1); }
+  },
+  dust(at, def, n) {
+    for (let i = 0; i < n; i++) sprite(at, { color: def.dust, size: rand(0.25, 0.6), grow: 2.6, life: rand(0.8, 1.6), speed: 0.7, rise: 0.25, opacity: 0.55 });
+  },
+  debris(at, def, n) {
+    for (let i = 0; i < n; i++) chip(at, def.dust, 0.035, 4, rand(0.5, 1.1));
+    this.dust(at, def, 1);
+  },
+  sound(name, at, broke, vol = 0.7) {
+    const near = Math.max(0.2, Math.min(1, 12 / Math.max(4, camera.position.distanceTo(at))));
+    play(name, { vol: near * (broke ? 1 : vol * 0.7), gap: 0.045, rate: broke ? 1 : 1.1 });
+  },
+};
+
+/** A wall takes the blast: broken plaster down to the brick, ringed with soot. */
+function scar(at) {
+  for (const dir of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) {
+    const hit = world.raycast(at.clone(), new THREE.Vector3(...dir));
+    if (hit && !hit.piece && hit.distance < 0.7) fx.mark(scarGeo, dir[1] ? sootMat : scarMat, hit.point, hit.normal, null);
+  }
+}
+
+function explode(at, tnt) {
+  const radius = tnt > 1 ? 2.4 : 1.7;
+  scar(at);
+  world.explode(at, tnt);
+  sprite(at, { color: 0xfff2c0, size: radius * 1.6, grow: 1.5, life: 0.12, glow: 9, opacity: 1 });
+  for (let i = 0; i < 16; i++)
+    sprite(at, { color: i % 2 ? 0xff7a1a : 0xffc24a, size: rand(0.4, 1), grow: 2.2, life: rand(0.2, 0.55), speed: radius * 1.8, rise: 1, glow: 3.5, opacity: 0.9 });
+  for (let i = 0; i < 18; i++)
+    sprite(at, { color: i % 3 ? 0x3a3734 : 0x6d665d, size: rand(0.5, 1.1), grow: 3, life: rand(1.6, 3.2), speed: radius * 0.9, rise: rand(0.4, 1.4), opacity: 0.6 });
+  for (let i = 0; i < 45; i++) chip(at, 0xffb347, 0.022, rand(5, 14), rand(0.3, 0.9), 6, 9);
+  flash.position.copy(at).y += 0.4;
+  flash.intensity = calm ? 25 : 140;
+  trauma = Math.min(1, trauma + 5 / Math.max(5, camera.position.distanceTo(at)));
+  const delay = camera.position.distanceTo(at) / 340;
+  play('boom', { vol: 1.4, wet: 1, delay });
+  play('boom', { vol: 0.9, rate: 0.55, wet: 1, delay: delay + 0.03 });
+  rumble(0.9);
+}
+
+// ---------- weapons ----------
+const HAMMER_REACH = 2.4; // metres: you have to walk up to it
+const WEAPONS = {
+  hammer: { every: 0.55, pose: [0.2, -0.27, -0.6] },
+  pistol: { every: 0.17, pose: [0.17, -0.16, -0.52], kick: 0.06, ammo: 'pistol' },
+  rifle: { every: 0.095, pose: [0.17, -0.2, -0.6], kick: 0.035, auto: true, ammo: 'rifle' },
+  shotgun: { every: 0.85, pose: [0.18, -0.2, -0.58], kick: 0.13, ammo: 'shotgun' },
+  bazooka: { every: 1.1, pose: [0.27, -0.25, -0.55], kick: 0.1 },
+  grenade: { every: 0.8, pose: [0.24, -0.2, -0.55] },
+};
+const views = {};
+for (const [name, view] of Object.entries(await loadWeapons())) {
+  view.group.visible = false;
+  view.group.scale.setScalar(0.72);
+  view.home = view.action.position.clone();
+  viewScene.add(view.group);
+  views[name] = view;
+}
+let weapon, tuck = 0, recoil = 0, sinceShot = 9, pendingSwing = null;
+
+const muzzleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, color: new THREE.Color(0xffc060).multiplyScalar(7), blending: THREE.AdditiveBlending, depthTest: false }));
+muzzleSprite.visible = false;
+viewScene.add(muzzleSprite);
+
+/** World point that lines up on screen with the muzzle of the held weapon. */
+function muzzleWorld() {
+  const view = views[weapon];
+  view.group.updateMatrixWorld();
+  const p = view.group.localToWorld(view.muzzle.clone()).project(viewCamera);
+  const q = new THREE.Vector3(p.x, p.y, 0.5).unproject(camera);
+  return camera.position.clone().add(q.sub(camera.position).normalize().multiplyScalar(1.6));
+}
+
+const shells = [];
+const shellGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.032, 10);
+const shellMats = { brass: new THREE.MeshStandardMaterial({ color: 0xd4a24a, metalness: 1, roughness: 0.25 }), red: new THREE.MeshStandardMaterial({ color: 0xa81c1c, roughness: 0.5 }) };
+function ejectShell(view) {
+  if (!view.eject) return;
+  const m = new THREE.Mesh(shellGeo, weapon === 'shotgun' ? shellMats.red : shellMats.brass);
+  view.group.updateMatrixWorld();
+  m.position.copy(view.group.localToWorld(view.eject.clone()));
+  if (weapon === 'shotgun') m.scale.set(1.5, 1.6, 1.5);
+  viewScene.add(m);
+  shells.push({ m, vel: new THREE.Vector3(rand(0.5, 0.9), rand(0.5, 1), rand(-0.1, 0.3)), spin: rand(8, 20), life: 0.7 });
+}
+
+const tracerMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffd27a).multiplyScalar(5) });
+const tracerGeo = new THREE.BoxGeometry(1, 1, 1);
+const tracers = [];
+
+function bullet(ndc, arm) {
+  ray.setFromCamera(ndc, camera);
+  const { origin, direction } = ray.ray, from = muzzleWorld();
+  const at = origin.clone(), dir = direction.clone();
+  let E = 0, travelled = 0, end = null;
+  // a rifle round goes through a door and what stands behind it; every wall costs energy
+  for (let wall = 0; wall < 5; wall++) {
+    const hit = world.raycast(at.clone(), dir.clone());
+    if (!hit) break;
+    travelled += hit.distance;
+    if (wall === 0) { E = energy(arm.m, speedAfter(arm, travelled)); end = hit.point.clone(); }
+    surfaceNormal = hit.normal;
+    const { piece } = hit, solid = piece || { mat: targetName === 'room' && hit.normal.y < 0.5 ? 'plaster' : 'concrete' };
+    const v = Math.sqrt((2 * E) / arm.m);
+    if (piece) E = world.hit(piece, hit.point, dir, { E, p: arm.m * v, d: arm.d });
+    else {
+      fx.mark(craterGeo, solid.mat === 'plaster' ? craterMat : holeMat, hit.point, hit.normal, null);
+      play('brick', { vol: 0.35, rate: 1.5, gap: 0.04 });
+      E = 0;
+    }
+    surfaceNormal = null;
+    const def = materials[solid.mat];
+    for (let i = 0; i < 4; i++) chip(hit.point, def.dust, 0.012, 3, 0.5);
+    if (def.sheet) for (let i = 0; i < 3; i++) chip(hit.point, 0xffcf6a, 0.006, 6, 0.2, 6);
+    sprite(hit.point, { color: def.dust, size: 0.07, grow: 4, life: 0.55, speed: 0.4, rise: 0.15, opacity: 0.5 });
+    if (E < 40) break;
+    at.copy(hit.point).addScaledVector(dir, 0.03);
+  }
+  end ??= origin.clone().addScaledVector(direction, 200);
+  const tracer = new THREE.Mesh(tracerGeo, tracerMat);
+  tracer.position.lerpVectors(from, end, rand(0.3, 0.7));
+  tracer.scale.set(0.004, 0.004, Math.min(1.2, from.distanceTo(end) * 0.25));
+  tracer.lookAt(end);
+  scene.add(tracer);
+  tracers.push({ m: tracer, life: 0.03 });
+}
+let materials;
+const fxColor = (piece) => materials[piece.mat].dust;
+
+function fire() {
+  const w = WEAPONS[weapon], view = views[weapon];
+  sinceShot = 0;
+  if (weapon === 'hammer') {
+    play('swing', { vol: 0.5, wet: 0.2 });
+    pendingSwing = { at: 0.14, ndc: pointer.clone() };
+    return;
+  }
+  recoil = w.kick || 0;
+  if (w.ammo) {
+    const heavy = weapon === 'shotgun';
+    play(w.ammo, { vol: 1, wet: heavy ? 0.9 : 0.5 });
+    if (heavy) {
+      for (let i = 0; i < 9; i++) bullet(pointer.clone().add(new THREE.Vector2(rand(-0.035, 0.035) / camera.aspect, rand(-0.035, 0.035))), ARMS.shotgun);
+    } else bullet(pointer.clone().add(new THREE.Vector2(rand(-0.006, 0.006), rand(-0.006, 0.006))), ARMS[weapon]);
+    muzzleSprite.visible = true;
+    view.group.updateMatrixWorld();
+    muzzleSprite.position.copy(view.group.localToWorld(view.muzzle.clone()));
+    muzzleSprite.scale.setScalar(heavy ? 0.3 : 0.17);
+    muzzleSprite.material.rotation = rand(0, 6.3);
+    viewFlash.position.copy(muzzleSprite.position);
+    viewFlash.intensity = 1.6;
+    flash.position.copy(muzzleWorld());
+    flash.intensity = 8;
+    trauma = Math.max(trauma, heavy ? 0.4 : 0.2);
+    // the muzzle climbs and drifts; you have to pull it back down
+    kick.pitch += heavy ? 0.045 : weapon === 'rifle' ? 0.009 : 0.016;
+    kick.yaw += rand(-1, 1) * (heavy ? 0.01 : 0.005);
+    if (heavy) setTimeout(() => ejectShell(view), 380);
+    else ejectShell(view);
+    sprite(muzzleWorld(), { color: 0xb9b6b0, size: 0.09, grow: 3.5, life: 0.5, speed: 0.15, rise: 0.3, opacity: 0.25 });
+    return;
+  }
+  ray.setFromCamera(pointer, camera);
+  const dir = ray.ray.direction.clone();
+  const hit = world.raycast(ray.ray.origin.clone(), dir.clone());
+  // a thrown grenade only carries so far
+  const reach = weapon === 'grenade' ? 28 : 250;
+  const target = hit && hit.distance < reach ? hit.point : ray.ray.origin.clone().addScaledVector(dir, reach);
+  const from = muzzleWorld();
+  if (weapon === 'bazooka') {
+    const m = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.4, 12).rotateX(Math.PI / 2), rocketMat);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 12).rotateX(Math.PI / 2), rocketMat);
+    tip.position.z = 0.3;
+    m.add(body, tip);
+    m.position.copy(from);
+    m.lookAt(target);
+    scene.add(m);
+    shots.push({ m, dir: target.clone().sub(from).normalize(), left: from.distanceTo(target), speed: 115 });
+    play('bazooka', { vol: 1.2, wet: 0.8 });
+    trauma = Math.max(trauma, 0.35);
+    kick.pitch += 0.03;
+  } else {
+    const m = grenadeModel();
+    m.scale.setScalar(2.4);
+    scene.add(m);
+    // ballistic arc that lands on the target
+    const t = Math.min(1.1, 0.35 + from.distanceTo(target) * 0.045);
+    const vel = target.clone().sub(from).divideScalar(t);
+    vel.y += 0.5 * 9.81 * t;
+    grenades.push({ m, pos: from.clone(), vel, fuse: 1.6, spin: rand(4, 9) });
+    m.position.copy(from);
+    play('swing', { vol: 0.4, rate: 1.3 });
+  }
+}
+
+const rocketMat = new THREE.MeshStandardMaterial({ color: 0x55613a, roughness: 0.5, metalness: 0.4 });
+const shots = [], grenades = [];
+
+function updateProjectiles(dt) {
+  for (let i = shots.length - 1; i >= 0; i--) {
+    const s = shots[i];
+    s.speed = Math.min(295, s.speed + 900 * dt); // RPG-7: 115 m/s out of the tube, 295 at burnout
+    const step = Math.min(s.speed * dt, s.left);
+    s.m.position.addScaledVector(s.dir, step);
+    s.left -= step;
+    const tail = s.m.position.clone().addScaledVector(s.dir, -0.3);
+    sprite(tail, { color: 0xffa030, size: 0.22, grow: 1.4, life: 0.09, glow: 5 });
+    sprite(tail, { color: 0x9b978f, size: 0.2, grow: 4, life: 1.1, speed: 0.25, rise: 0.15, opacity: 0.45 });
+    if (s.left <= 0) {
+      scene.remove(s.m);
+      shots.splice(i, 1);
+      explode(s.m.position, ARMS.bazooka.tnt);
+    }
+  }
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const g = grenades[i];
+    g.fuse -= dt;
+    g.vel.y -= 9.81 * dt;
+    const speed = g.vel.length();
+    if (speed > 0.2) {
+      const dir = g.vel.clone().divideScalar(speed);
+      const hit = world.raycast(g.pos.clone(), dir, true);
+      if (hit && hit.distance <= speed * dt + 0.13) {
+        const n = hit.normal;
+        // a grenade thuds: little bounce off the surface, some slide along it
+        const into = g.vel.dot(n);
+        g.vel.addScaledVector(n, -into).multiplyScalar(0.45).addScaledVector(n, -into * 0.15);
+        g.pos.copy(hit.point).addScaledVector(n, 0.14);
+        if (speed > 2) play('metal', { vol: 0.25, rate: 1.6, gap: 0.08 });
+        if (n.y > 0.7 && g.vel.y < 1) g.vel.y = 0;
+        g.spin *= 0.5;
+      }
+    }
+    g.pos.addScaledVector(g.vel, dt);
+    g.pos.y = Math.max(g.pos.y, 0.13);
+    g.m.position.copy(g.pos);
+    g.m.rotation.x += g.spin * dt;
+    if (g.fuse <= 0) {
+      scene.remove(g.m);
+      grenades.splice(i, 1);
+      explode(g.pos, ARMS.grenade.tnt);
+    }
+  }
+}
+
+// ---------- level ----------
+let world, targetName, physicsReady = false, room = null, city = null, following = false;
+const outside = { sky: null, light: 0.85, exposure: 0.9 };
+/** The air hides where the world ends. */
+function haze() {
+  const town = targetName === 'city', room = targetName === 'room';
+  scene.fog.near = room ? 1e5 : town ? gfx.far * 0.3 : 90;
+  scene.fog.far = room ? 1e6 : town ? gfx.far * 1.5 : 420;
+  camera.far = town ? gfx.far * 1.5 : 1000;
+  camera.updateProjectionMatrix();
+}
+function dress(indoor) {
+  ground.visible = !indoor && targetName !== 'city';
+  city?.show(targetName === 'city');
+  if (room) room.shell.visible = indoor;
+  haze();
+  scene.background = indoor ? room.garden : outside.sky;
+  scene.backgroundIntensity = indoor ? room.outdoors : 1;
+  scene.backgroundRotation.y = indoor ? room.turn : 0;
+  scene.environment = viewScene.environment = indoor ? room.environment : outside.sky;
+  scene.environmentIntensity = indoor ? 1 : targetName === 'city' ? 1.35 : outside.light; // light bounces between houses
+  sun.color.set(indoor ? 0xfff6e8 : 0xfff0d8);
+  sun.intensity = indoor ? 18 : 2.6;
+  viewSun.intensity = indoor ? 0.5 : 1.1;
+  renderer.toneMapping = indoor ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = indoor ? 4 : outside.exposure;
+  bloom.strength = indoor ? 0.12 : 0.55;
+}
+async function load(name) {
+  if (!physicsReady) return;
+  if (name === 'room' && !room) {
+    $('loading').hidden = false;
+    try {
+      room = await loadRoom(renderer, scene);
+    } catch (e) {
+      console.error(e);
+      $('loading').textContent = 'Không tải được căn phòng. Kiểm tra mạng rồi tải lại trang.';
+      return;
+    }
+    $('loading').hidden = true;
+  }
+  if ((name === 'city' || name === 'car') && !city) {
+    $('loading').hidden = false;
+    $('loading').textContent = 'Đang dựng thành phố...';
+    try {
+      const { loadCity } = await import('./city.js');
+      const made = await loadCity(renderer, scene, camera);
+      const before = targetName;
+      targetName = 'city';
+      dress(false); // compile under the light it will be seen in
+      made.show(true);
+      await made.compile();
+      made.show(false);
+      targetName = before;
+      city = made;
+    } catch (e) {
+      console.error(e);
+      $('loading').textContent = 'Không tải được thành phố. Kiểm tra mạng rồi tải lại trang.';
+      if (world) dress(targetName === 'room');
+      return;
+    }
+    $('loading').hidden = true;
+  }
+  targetName = name;
+  if (world?.held) world.held = null;
+  world?.destroy(scene);
+  dress(name === 'room');
+  const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
+  following = !!model.follow;
+  world = new World(scene, model, fx);
+  world.fine = world.total > 3000; // a city needs decimals to show progress
+  player.spawn(world, model.spawn);
+  decals.splice(0).forEach((x) => scene.remove(x.d));
+  [...shots.splice(0), ...grenades.splice(0)].forEach((x) => scene.remove(x.m));
+  const e = model.shadow;
+  sun.target.position.set(0, name === 'room' ? 1.2 : following ? 0 : e * 0.4, 0);
+  if (following) sun.target.position.set(model.spawn.x, 0, model.spawn.z);
+  if (name === 'room') sun.position.copy(room.sun).multiplyScalar(12).add(sun.target.position);
+  else sun.position.set(0.8, 1.4, 0.9).multiplyScalar(e * 1.5).add(sun.target.position);
+  Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.5, far: e * (following ? 4 : 6) });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = e * 0.002;
+  trauma = freeze = 0;
+  shadowState = -1;
+  for (const b of document.querySelectorAll('[data-target]')) b.setAttribute('aria-pressed', b.dataset.target === name);
+  shownScore = -1;
+}
+
+// ---------- input ----------
+const ray = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let firing = false, queued = false, cooldown = 0;
+
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+const canvas = renderer.domElement;
+const locked = () => document.pointerLockElement === canvas;
+const drags = new Map(); // touches on the view: a drag looks around, a tap attacks
+
+function aimAt(x, y) {
+  pointer.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  $('cross').style.transform = `translate(${x}px, ${y}px)`;
+}
+const centre = () => aimAt(innerWidth / 2, innerHeight / 2);
+centre();
+addEventListener('resize', centre);
+document.addEventListener('pointerlockchange', () => {
+  centre();
+  firing = zooming = false;
+  document.body.classList.toggle('playing', locked());
+});
+// settings survive a reload
+const saved = (() => { try { return JSON.parse(localStorage.getItem('smash') || '{}'); } catch { return {}; } })();
+const settings = { sensitivity: 1, shake: calm ? 0 : 1, quality: 'auto', ...saved };
+$('quality').value = settings.quality in LEVELS ? settings.quality : 'auto';
+chooseLevel($('quality').value);
+$('quality').addEventListener('change', () => {
+  settings.quality = $('quality').value;
+  chooseLevel(settings.quality);
+  try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {}
+  if (world) load(targetName); // number of cars and trees
+});
+for (const [id, key] of [['sensitivity', 'sensitivity'], ['shake', 'shake']]) {
+  $(id).value = settings[key];
+  $(id).addEventListener('input', () => {
+    settings[key] = +$(id).value;
+    try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} // private windows may refuse
+  });
+}
+let zooming = false, zoom = 1;
+const turn = (dx, dy, rate) => {
+  const k = (rate * settings.sensitivity) / zoom; // aiming slows the view down by the same factor it magnifies
+  player.look(dx * k, dy * k);
+  sway.x += dx * 0.00025;
+  sway.y += dy * 0.00025;
+};
+const sway = { x: 0, y: 0 }, kick = { pitch: 0, yaw: 0 };
+async function lockPointer() {
+  // raw mouse movement without the system's acceleration, where the browser offers it
+  try { await canvas.requestPointerLock({ unadjustedMovement: true }); } catch {
+    try { await canvas.requestPointerLock(); } catch {} // without it, right-drag still looks around
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  initAudio();
+  if (e.pointerType === 'touch') {
+    canvas.setPointerCapture(e.pointerId);
+    drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() });
+    return;
+  }
+  if (e.button === 2 && locked()) zooming = true;
+  if (e.button !== 0) return;
+  if (!locked()) {
+    aimAt(e.clientX, e.clientY);
+    lockPointer();
+  }
+  if (world.held) return throwHeld();
+  firing = queued = true;
+});
+addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') {
+    const d = drags.get(e.pointerId);
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.moved += Math.hypot(dx, dy);
+    d.x = e.clientX;
+    d.y = e.clientY;
+    if (d.moved > 10) turn(dx, dy, 0.006);
+    return;
+  }
+  if (locked()) turn(e.movementX, e.movementY, 0.0022);
+  else {
+    if (e.buttons & 2) turn(e.movementX, e.movementY, 0.005);
+    if (e.target === canvas) aimAt(e.clientX, e.clientY);
+    else centre(); // no crosshair on top of the menus
+  }
+});
+const release = (e) => {
+  if (e.pointerType === 'touch') {
+    const d = drags.get(e.pointerId);
+    if (!d) return;
+    drags.delete(e.pointerId);
+    if (e.type === 'pointerup' && d.moved <= 10 && performance.now() - d.at < 400) {
+      aimAt(e.clientX, e.clientY);
+      queued = true;
+    }
+  } else if (e.button === 0) firing = false;
+  else if (e.button === 2) zooming = false;
+};
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
+addEventListener('blur', () => { firing = queued = false; drags.clear(); });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// on-screen joystick and buttons
+const stick = $('stick'), knob = $('knob');
+let stickId = null;
+function steer(e) {
+  const r = stick.getBoundingClientRect(), half = r.width / 2;
+  let x = (e.clientX - r.left - half) / (half * 0.7), y = (e.clientY - r.top - half) / (half * 0.7);
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  Object.assign(player.stick, { x, y });
+  knob.style.transform = `translate(${x * half * 0.6}px, ${y * half * 0.6}px)`;
+}
+stick.addEventListener('pointerdown', (e) => { stickId = e.pointerId; stick.setPointerCapture(e.pointerId); initAudio(); steer(e); });
+stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) steer(e); });
+const unsteer = () => { stickId = null; Object.assign(player.stick, { x: 0, y: 0 }); knob.style.transform = ''; };
+stick.addEventListener('pointerup', unsteer);
+stick.addEventListener('pointercancel', unsteer);
+const fireButton = $('fire');
+fireButton.addEventListener('pointerdown', (e) => { e.preventDefault(); initAudio(); centre(); if (world.held) return throwHeld(); firing = queued = true; });
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) fireButton.addEventListener(type, () => (firing = false));
+$('jump').addEventListener('pointerdown', (e) => { e.preventDefault(); player.jump(); });
+
+// picking things up and throwing them
+let aimed = null, lastWeapon = 'pistol';
+function use() {
+  if (world.held) return world.release();
+  if (aimed) { world.grab(aimed); play('hit', { vol: 0.25, rate: 1.4 }); }
+}
+function throwHeld() {
+  ray.setFromCamera(pointer, camera);
+  world.release(ray.ray.direction.clone());
+  play('swing', { vol: 0.5, rate: 0.9 });
+  trauma = Math.max(trauma, 0.15);
+}
+$('use').addEventListener('pointerdown', (e) => { e.preventDefault(); use(); });
+
+function pick(name) {
+  if (weapon && weapon !== name) lastWeapon = weapon;
+  if (weapon) views[weapon].group.visible = false;
+  weapon = name;
+  views[weapon].group.visible = true;
+  recoil = 0;
+  sinceShot = 9;
+  cooldown = 0.2;
+  drawn = 0;
+  pendingSwing = null;
+  muzzleSprite.visible = false;
+  for (const b of document.querySelectorAll('[data-weapon]')) b.setAttribute('aria-pressed', b.dataset.weapon === name);
+}
+const mute = () => ($('mute').textContent = toggleMute() ? '🔇' : '🔊');
+$('mute').onclick = mute;
+$('reset').onclick = () => load(targetName);
+for (const b of document.querySelectorAll('[data-target]')) b.onclick = () => load(b.dataset.target);
+for (const b of document.querySelectorAll('[data-weapon]')) b.onclick = () => { initAudio(); pick(b.dataset.weapon); };
+// a focused button would swallow Space
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
+const names = Object.keys(WEAPONS);
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const n = names[e.key - 1];
+  if (n) pick(n);
+  else if (e.code === 'KeyR') load(targetName);
+  else if (e.code === 'KeyE' && !e.repeat) use();
+  else if (e.code === 'KeyQ') pick(lastWeapon);
+  else if (e.code === 'KeyM') mute();
+});
+canvas.addEventListener('wheel', (e) => pick(names[(names.indexOf(weapon) + Math.sign(e.deltaY) + names.length) % names.length]), { passive: true });
+
+// ---------- loop ----------
+let shadowState = -1, shownScore = -1, clockTime = 0, walked = 0, drawn = 1, lookFor = 0;
+player.onStep = (running) => play('step', { vol: running ? 0.32 : 0.18, rate: running ? 1.1 : 1, wet: 0.25 });
+player.onLand = (speed) => { play('step', { vol: Math.min(0.6, speed * 0.09), rate: 0.75, wet: 0.3 }); trauma = Math.max(trauma, Math.min(0.3, speed * 0.03)); };
+function updateViewmodel(dt) {
+  const w = WEAPONS[weapon], view = views[weapon], g = view.group;
+  sinceShot += dt;
+  recoil *= Math.exp(-dt * 11);
+  // narrow screens pull the weapon towards the middle so it stays in frame
+  const sideways = Math.min(1, camera.aspect * 0.85);
+  walked += dt * player.moving * 9;
+  const bob = calm ? 0 : Math.sin(clockTime * 1.7) * 0.004 + Math.abs(Math.sin(walked)) * 0.012 * Math.min(1, player.moving);
+  // the weapon has weight: it trails behind the view, comes up when drawn and tucks in when running or carrying
+  drawn = Math.min(1, drawn + dt * 4);
+  sway.x *= Math.exp(-dt * 9);
+  sway.y *= Math.exp(-dt * 9);
+  const lag = (v) => THREE.MathUtils.clamp(v, -0.05, 0.05);
+  const low = (1 - drawn) ** 2 * 0.35 + tuck * 0.05 + (world.held ? 0.9 : 0);
+  tuck += ((player.running && sinceShot > 0.4 ? 1 : 0) - tuck) * (1 - Math.exp(-dt * 9));
+  const step = Math.sin(walked) * 0.008 * Math.min(1.4, player.moving) * (calm ? 0 : 1);
+  g.position.set(w.pose[0] * sideways * (1 - 0.35 * (zoom - 1)) - lag(sway.x) + step, w.pose[1] + bob - low + lag(sway.y), w.pose[2] + recoil);
+  g.rotation.set(recoil * 1.6 + pointer.y * 0.22 - lag(sway.y) * 2 - tuck * 0.25, -pointer.x * 0.3 + 0.08 + lag(sway.x) * 2.5 + tuck * 0.35, lag(sway.x) * 2);
+  const a = view.action;
+  a.visible = true;
+  if (weapon === 'hammer') {
+    const t = Math.min(1, sinceShot / 0.55);
+    const chop = t < 0.25 ? -(t / 0.25) : t < 1 ? -(1 - (t - 0.25) / 0.75) : 0;
+    a.rotation.set(-0.7 + chop * 1.2, 0.2, 0.3 - chop * 0.2);
+  } else if (weapon === 'pistol') a.position.x = view.home.x - (sinceShot < 0.06 ? 0.035 : 0); // the scan's barrel runs along x
+  else if (weapon === 'rifle') a.position.z = view.home.z + (sinceShot < 0.06 ? 0.04 : 0);
+  else if (weapon === 'shotgun') a.position.z = view.home.z + (sinceShot > 0.3 && sinceShot < 0.65 ? Math.sin(((sinceShot - 0.3) / 0.35) * Math.PI) * 0.09 : 0);
+  else {
+    a.visible = sinceShot > w.every * 0.75; // reloading
+  }
+  if (muzzleSprite.visible && sinceShot > 0.045) muzzleSprite.visible = false;
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    s.life -= dt;
+    s.vel.y -= 4 * dt;
+    s.m.position.addScaledVector(s.vel, dt);
+    s.m.rotation.x += s.spin * dt;
+    s.m.rotation.z += s.spin * 0.6 * dt;
+    if (s.life <= 0) { viewScene.remove(s.m); shells.splice(i, 1); }
+  }
+}
+
+function updateEffects(dt) {
+  for (const p of sprites) {
+    if (!p.s.visible) continue;
+    p.life -= dt;
+    if (p.life <= 0) { p.s.visible = false; continue; }
+    p.vel.multiplyScalar(Math.exp(-dt * 2.5));
+    p.s.position.addScaledVector(p.vel, dt);
+    p.s.position.y += p.rise * dt;
+    const t = 1 - p.life / p.max;
+    p.s.scale.setScalar(p.size * (1 + (p.grow - 1) * Math.sqrt(t)));
+    p.s.material.opacity = p.opacity * (1 - t * t);
+  }
+  for (let i = chips.length - 1; i >= 0; i--) {
+    const c = chips[i];
+    c.life -= dt;
+    if (c.life <= 0) { scene.remove(c.m); chips.splice(i, 1); continue; }
+    c.vel.y -= c.gravity * dt;
+    c.m.position.addScaledVector(c.vel, dt);
+    if (c.m.position.y < 0.01) { c.m.position.y = 0.01; c.vel.set(0, 0, 0); }
+    c.m.scale.setScalar(c.size * Math.min(1, c.life * 3));
+  }
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    tracers[i].life -= dt;
+    if (tracers[i].life <= 0) { scene.remove(tracers[i].m); tracers.splice(i, 1); }
+  }
+  flash.intensity *= Math.exp(-dt * 10);
+  viewFlash.intensity *= Math.exp(-dt * 30);
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  const real = Math.min(clock.getDelta(), 1 / 20);
+  clockTime += real;
+  freeze -= real;
+  const dt = freeze > 0 ? real * 0.05 : real; // hit-stop: a heavy blow lands for a few hundredths of a second
+  // recoil pushes the view up quickly and gives most of it back
+  const give = 1 - Math.exp(-real * 22);
+  player.look(-kick.yaw * give, -kick.pitch * give);
+  kick.back = (kick.back || 0) + kick.pitch * give * 0.6;
+  kick.pitch *= 1 - give;
+  kick.yaw *= 1 - give;
+  const back = kick.back * (1 - Math.exp(-real * 7));
+  player.look(0, back);
+  kick.back -= back;
+  player.update(real, world); // you keep walking through hit-stop
+  zoom += ((zooming ? 1.7 : 1) - zoom) * (1 - Math.exp(-real * 14));
+  const wide = (camera.aspect < 1 ? 82 : 70) + tuck * 5, fov = (2 * Math.atan(Math.tan((wide * Math.PI) / 360) / zoom) * 180) / Math.PI;
+  if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  camera.updateMatrixWorld();
+
+  if ((lookFor -= real) <= 0) { // ten times a second is plenty
+    lookFor = 0.1;
+    ray.setFromCamera(pointer, camera);
+    aimed = world.held ? null : world.grabbable(world.raycast(ray.ray.origin.clone(), ray.ray.direction.clone(), true));
+    $('hint').hidden = !(aimed || world.held);
+    $('hint').lastElementChild.textContent = world.held ? 'Bấm chuột: ném · E: thả' : 'Cầm lên';
+    $('use').hidden = !(aimed || world.held);
+    $('use').textContent = world.held ? 'Thả' : 'Cầm';
+  }
+  if (world.held) {
+    ray.setFromCamera(pointer, camera);
+    world.carry(ray.ray.origin.clone().addScaledVector(ray.ray.direction, 0.75 + Math.max(...world.held.ext) * 0.6), real);
+  }
+
+  cooldown -= dt;
+  const w = WEAPONS[weapon];
+  if (cooldown <= 0 && (queued || (firing && w.auto))) {
+    queued = false;
+    cooldown = w.every;
+    fire();
+  }
+  if (pendingSwing && (pendingSwing.at -= dt) <= 0) {
+    ray.setFromCamera(pendingSwing.ndc, camera);
+    const dir = ray.ray.direction.clone();
+    const hit = world.raycast(ray.ray.origin.clone(), dir.clone());
+    if (hit && hit.distance < HAMMER_REACH) {
+      surfaceNormal = hit.normal;
+      const { m, v } = ARMS.hammer, solid = hit.piece ? materials[hit.piece.mat] : materials.plaster;
+      if (hit.piece) world.hit(hit.piece, hit.point, dir, { E: energy(m, v), p: m * v });
+      else fx.mark(craterGeo, craterMat, hit.point, hit.normal, null);
+      surfaceNormal = null;
+      for (let i = 0; i < 10; i++) chip(hit.point, solid.dust, 0.016, 4, 0.7);
+      sprite(hit.point, { color: solid.dust, size: 0.2, grow: 3, life: 0.6, speed: 0.5, rise: 0.2, opacity: 0.5 });
+      play('hit', { vol: 1, rate: 0.75 });
+      trauma = Math.max(trauma, 0.45);
+      freeze = 0.05;
+    }
+    pendingSwing = null;
+  }
+
+  updateProjectiles(dt);
+  world.step(dt);
+  updateEffects(dt);
+  updateViewmodel(dt);
+
+  const score = world.fine ? Math.floor(world.progress * 1000) / 10 : Math.round(world.progress * 100);
+  if (score !== shownScore) {
+    shownScore = score;
+    $('score').textContent = score >= 100 ? 'Phá sạch 100%! 🎉' : `Đã phá ${String(score).replace('.', ',')}%`;
+    $('fill').style.width = score + '%';
+  }
+
+  // shake grows with the square of trauma and moves smoothly, so small knocks stay subtle
+  trauma = Math.max(0, trauma - real * 1.5);
+  const s = trauma * trauma * settings.shake, t = clockTime * 30;
+  const { x, y, z } = camera.position;
+  camera.position.set(x + Math.sin(t * 1.7) * 0.03 * s, y + Math.sin(t * 2.3) * 0.03 * s, z);
+  camera.rotation.x += Math.sin(t * 1.3 + 1) * 0.022 * s;
+  camera.rotation.z = Math.sin(t * 1.1) * 0.03 * s;
+  // in the city the shadow map covers the neighbourhood and moves along in steps
+  if (following && Math.hypot(sun.target.position.x - camera.position.x, sun.target.position.z - camera.position.z) > 12) {
+    const step = new THREE.Vector3(camera.position.x, 0, camera.position.z).sub(sun.target.position);
+    sun.target.position.add(step);
+    sun.position.add(step);
+    shadowDue = true;
+  }
+  // shadows of things at rest do not change; one more pass after the last one settles
+  const stir = world.moving.size + world.broken * 1e4;
+  // moving shadows are redrawn every other frame, which nobody sees and which halves their cost
+  if (stir !== shadowState || world.moving.size) shadowDue = true;
+  renderer.shadowMap.needsUpdate = shadowDue && (frames = (frames + 1) % gfx.every) === 0;
+  if (renderer.shadowMap.needsUpdate) shadowDue = false;
+  shadowState = stir;
+  adapt(real);
+  composer.render();
+  camera.position.set(x, y, z);
+}
+
+const { MATERIALS } = await import('./materials.js');
+materials = MATERIALS;
+await Promise.all([initPhysics(), skyReady.catch(() => {})]); // a missing sky only dulls the look
+physicsReady = true;
+outside.sky = scene.environment;
+await load('room');
+if (!world) await load('house'); // the room could not be downloaded
+pick('hammer');
+// compile effect and shard shaders now, otherwise the first explosion stutters
+const warm = new THREE.Group();
+const warmGeo = new THREE.BoxGeometry(0.01, 0.01, 0.01).toNonIndexed();
+for (const m of Object.values(MATERIALS)) {
+  // every variant the fight can need: pooled shards, plus loose meshes (dented panels, oversized shards)
+  const shadows = (o) => Object.assign(o, { castShadow: m !== MATERIALS.glass, receiveShadow: true, frustumCulled: false });
+  if (m.shardMaterial) {
+    const batch = new THREE.BatchedMesh(1, 36, 0, m.shardMaterial);
+    batch.setColorAt(batch.addInstance(batch.addGeometry(warmGeo)), new THREE.Color(1, 1, 1));
+    warm.add(shadows(batch));
+  }
+  warm.add(shadows(new THREE.Mesh(warmGeo, m.shardMaterial || m.material)), shadows(new THREE.Mesh(warmGeo, m.material)));
+}
+// scans change material the moment they come loose
+for (const m of room?.loose || []) warm.add(Object.assign(new THREE.Mesh(warmGeo, m), { castShadow: true, receiveShadow: true, frustumCulled: false }));
+warm.add(grenadeModel(), ...[holeMat, craterMat, scarMat, sootMat].map((m) => Object.assign(new THREE.Mesh(warmGeo, m), { receiveShadow: true })), new THREE.Mesh(warmGeo, tracerMat), new THREE.Mesh(warmGeo, rocketMat));
+for (const p of sprites.slice(0, 2)) p.s.visible = true;
+chip(new THREE.Vector3(0, 1, 0), 0x999999, 0.001, 0, 0.1);
+chip(new THREE.Vector3(0, 1, 0), 0xffffff, 0.001, 0, 0.1, 6);
+scene.add(warm);
+await Promise.all([compileAhead(renderer, scene, camera), compileAhead(renderer, viewScene, viewCamera)]);
+composer.render();
+scene.remove(warm);
+for (const p of sprites.slice(0, 2)) p.s.visible = false;
+$('loading').hidden = true;
+renderer.setAnimationLoop(frame);
+document.body.dataset.ready = 'yes';
+window.game = { get world() { return world; }, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), pick, load, use }; // used by the end-to-end test
