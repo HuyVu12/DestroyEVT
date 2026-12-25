@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { arsenal } from './arsenal.js';
+import { relicModels } from './relics.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const cloth = (name, repeat, color) => {
@@ -228,7 +229,10 @@ function hammer() {
 
 const leather = Object.assign(std(0x6b4a34, 0.6), { normalMap: cloth('room/wall_nor.webp', [2, 2]) });
 export const { models, chargeModel, clock } = arsenal({ add, box, tube, hand, under: UNDER, metals: { gunmetal, blued, steel, polymer, walnut, olive, brass, leather } });
-const MODELS = { hammer, pistol, rifle, shotgun, bazooka, grenade, ...models };
+const { maul, ...relics } = relicModels({ add, box, tube, hand, metals: { gunmetal, blued, steel, polymer, walnut, olive, brass, leather } });
+/** The thrown hammer, without a hand on it. */
+export const maulModel = maul;
+const MODELS = { hammer, pistol, rifle, shotgun, bazooka, grenade, ...models, ...relics };
 
 /** Fetch the scans, then build every first-person weapon. */
 export async function loadWeapons() {

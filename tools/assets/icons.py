@@ -11,7 +11,9 @@ ITEMS = """async () => {
   await new Promise((s) => setTimeout(s, 2500));
   const env = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.02).texture;
   // where the camera stands: from the right by default, so that barrels point to the right
-  const FROM = { hammer: [0.5, 0.15, 1], book: [0, 1, 0.55], charge: [0.35, 0.9, 1], grenade: [0.8, 0.2, 0.6], bazooka: [1, 0.12, 0.3] }, ROLL = { hammer: -0.75, grenade: -0.8, chainsaw: 0.12, default: 0.16 };
+  const FROM = { hammer: [0.5, 0.15, 1], book: [0, 1, 0.55], charge: [0.35, 0.9, 1], grenade: [0.8, 0.2, 0.6], bazooka: [1, 0.12, 0.3] }, ROLL = { hammer: -0.75, grenade: -0.8, chainsaw: 0.12, bow: -0.75, blade: -0.55, thunder: -0.75, wand: -0.15, zap: -0.15, frost: -0.15, drake: -0.15, gauntlet: 0.2, default: 0.16 };
+  for (const name of ['wand', 'zap', 'frost', 'drake', 'blade', 'thunder']) FROM[name] = [1, 0.1, 0.25];
+  Object.assign(FROM, { bow: [1, 0.05, 0.12], gauntlet: [1, 0.7, 0.3] });
   for (const [name, v] of Object.entries(views)) {
     const scene = new T.Scene(); scene.environment = env; scene.environmentIntensity = 1.1;
     const key = new T.DirectionalLight(0xfff0dc, 3.2), rim = new T.DirectionalLight(0x9cc4ff, 2.6);
@@ -19,8 +21,9 @@ ITEMS = """async () => {
     v.group.position.set(0, 0, 0); v.group.rotation.set(0, 0, 0);
     const holder = new T.Group(); holder.add(v.group); scene.add(holder);
     const gone = [];
-    v.group.traverse((o) => { if (!o.isMesh) return; const m = [o.material].flat()[0], c = m.color?.getHex(); if (c === 0x2e2620 || c === 0x59604c || m.blending === T.AdditiveBlending || m.isShaderMaterial || (name === 'book' && m.isMeshBasicMaterial)) gone.push(o); });
+    v.group.traverse((o) => { if (!o.isMesh) return; const m = [o.material].flat()[0], c = m.color?.getHex(); if ((c === 0x2e2620 && name !== 'gauntlet') || c === 0x59604c || m.blending === T.AdditiveBlending || m.isShaderMaterial || (name === 'book' && m.isMeshBasicMaterial)) gone.push(o); });
     gone.forEach((o) => o.removeFromParent());
+    v.group.getObjectByName('orb')?.removeFromParent();
     if (name === 'minigun') { const drop = []; v.group.children.forEach((o) => { if (o.position.x < -0.05 && Math.abs(o.position.z) < 0.06) drop.push(o); }); drop.forEach((o) => o.removeFromParent()); }
     const from = new T.Vector3(...(FROM[name] || [1, 0.16, 0.22])).normalize(), cam = new T.OrthographicCamera(-1, 1, 1, -1, -20, 20);
     cam.position.copy(from); cam.lookAt(0, 0, 0); cam.rotateZ(-(ROLL[name] ?? (['book', 'charge'].includes(name) ? 0 : ROLL.default)));

@@ -18,6 +18,14 @@ export const ITEMS = {
   laser: ['Súng laser', 'Giữ để cắt và đốt nóng'],
   charge: ['Mìn hẹn giờ', 'Dính vào vật, đếm ngược'],
   chainsaw: ['Cưa máy', 'Giữ sát vật để cưa'],
+  bow: ['Cung ánh sáng', 'Giữ để giương, tên xuyên tường'],
+  blade: ['Kiếm khí', 'Chém ra lưỡi khí bay xa'],
+  thunder: ['Búa sấm', 'Ném đi, sét giáng, tự bay về'],
+  wand: ['Đũa phép', 'Giữ để bắn tia phép'],
+  zap: ['Trượng sét', 'Giữ để phóng sét lan'],
+  frost: ['Trượng băng', 'Giữ để phun băng giòn'],
+  drake: ['Trượng rồng', 'Giữ để khè lửa'],
+  gauntlet: ['Găng trọng lực', 'Giữ để hút, thả để ném'],
 };
 const ROOM = { weapons: 9, spells: 7 };
 const ALL = { weapons: Object.keys(ITEMS), spells: SPELLS.map((s) => s.id) };

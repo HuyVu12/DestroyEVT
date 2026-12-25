@@ -8,7 +8,8 @@ import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
 import { makeUi } from './ui.js';
-import { loadWeapons, grenadeModel, chargeModel, clock as clockFace } from './weapons.js';
+import { loadWeapons, grenadeModel, chargeModel, clock as clockFace, maulModel } from './weapons.js';
+import { makeRelics, RELICS } from './relics.js';
 import { createMagic, SPELLS, Band } from './magic.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
@@ -317,6 +318,18 @@ const magic = createMagic({
   },
   punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)), // and jumps back
 });
+const relics = makeRelics({
+  scene, soft, sprite, chip, explode, glow,
+  world: () => world,
+  fx: magic.fx,
+  maul: maulModel,
+  muzzle: () => muzzleWorld(),
+  aim: () => { ray.setFromCamera(pointer, camera); return { origin: ray.ray.origin.clone(), direction: ray.ray.direction.clone() }; },
+  ignite(at, life) { if (fires.length < 6) fires.push({ at: at.clone().setY(Math.max(0.15, at.y)), life, due: 0, small: true }); },
+  scorch(at, normal, size = 1) { fx.mark(scarGeo, sootMat, at, normal, null, size); },
+  shake: (n) => (trauma = Math.max(trauma, n)),
+  punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)),
+});
 
 // ---------- burning propellant ----------
 const FIREBALLS = 3; // per launch vehicle; more would only hide the wreck
@@ -432,6 +445,14 @@ const WEAPONS = {
   laser: { every: 0.05, pose: [0.17, -0.19, -0.5], auto: true, spin: 0.22, hold: true },
   charge: { every: 0.6, pose: [0.2, -0.17, -0.5] },
   chainsaw: { every: 0.05, pose: [0.17, -0.3, -0.62], auto: true, spin: 0.2, hold: true },
+  bow: { every: 0.5, pose: [0.07, -0.13, -0.55], charge: 1.1, kick: 0.03 },
+  blade: { every: 0.42, pose: [0.31, -0.29, -0.58], charge: 1.2 },
+  thunder: { every: 0.3, pose: [0.24, -0.31, -0.58], charge: 1.2 },
+  wand: { every: 0.11, pose: [0.19, -0.18, -0.5], auto: true, kick: 0.01 },
+  zap: { every: 0.07, pose: [0.31, -0.33, -0.56], auto: true },
+  frost: { every: 0.07, pose: [0.31, -0.33, -0.56], auto: true },
+  drake: { every: 0.07, pose: [0.31, -0.33, -0.56], auto: true },
+  gauntlet: { every: 0.6, pose: [0.2, -0.2, -0.52], charge: 1.3 },
 };
 const views = {};
 for (const [name, view] of Object.entries(await loadWeapons())) {
@@ -536,6 +557,11 @@ function fire(level = 0) {
   if (weapon === 'chainsaw') return saw();
   recoil = w.kick || 0;
   view.fired?.();
+  if (RELICS.includes(weapon)) {
+    relics.fire(weapon, level);
+    if (level >= 1) { flare = calm ? 0 : Math.max(flare, 0.2); kick.pitch += 0.025; rumble(0.6); }
+    return;
+  }
   if (w.ammo) {
     viewFlash.color.set(0xffb050);
     const heavy = weapon === 'shotgun';
@@ -912,6 +938,7 @@ async function load(name) {
   player.spawn(world, model.spawn);
   decals.splice(0).forEach((x) => scene.remove(x.d));
   magic.clear();
+  relics.clear();
   unwind();
   for (const p of sprites) p.s.visible = false; // smoke of the old place
   chips.splice(0).forEach((c) => scene.remove(c.m));
@@ -1170,7 +1197,8 @@ function updateViewmodel(dt) {
   g.position.set(w.pose[0] * sideways * (1 - 0.35 * (zoom - 1)) - lag(sway.x) + step, w.pose[1] + bob - low + lag(sway.y), w.pose[2] + recoil);
   if (weapon === 'book' && camera.aspect < 1) { g.position.y += 0.06; g.position.z -= 0.3; } // tall phones: above the stick and the buttons, small enough to see both hands
   g.rotation.set(recoil * 1.6 + pointer.y * 0.22 - lag(sway.y) * 2 - tuck * 0.25, -pointer.x * 0.3 + 0.08 + lag(sway.x) * 2.5 + tuck * 0.35, lag(sway.x) * 2);
-  view.update?.(dt, clockTime, sinceShot, power);
+  view.away = weapon === 'thunder' && relics.away();
+  view.update?.(dt, clockTime, sinceShot, power, held > 0.18 && w.charge ? levelOf(w) : 0);
   const a = view.action;
   a.visible = true;
   if (weapon === 'hammer') {
@@ -1265,7 +1293,7 @@ function frame(real) {
   const w = WEAPONS[weapon];
   const trigger = (firing || queued) && !world.held;
   updateTools(dt, trigger && (w.auto || w.hold));
-  if (w.charge) {
+  if (w.charge && !(weapon === 'thunder' && relics.away())) {
     if (firing && !world.held && cooldown <= 0) { held += dt; queued = false; }
     else if (!firing && (held > 0 || queued) && cooldown <= 0) {
       const level = levelOf(w);
@@ -1275,7 +1303,8 @@ function frame(real) {
       fire(level);
     }
     gather(dt, w);
-  } else if (cooldown <= 0 && w.spin && trigger && power < 0.75) { if (!firing) queued = power > 0; } // still getting up to speed
+  } else if (w.charge) queued = false; // nothing to throw until it is back
+  else if (cooldown <= 0 && w.spin && trigger && power < 0.75) { if (!firing) queued = power > 0; } // still getting up to speed
   else if (cooldown <= 0 && (queued || (firing && w.auto))) {
     queued = false;
     cooldown = w.every;
@@ -1302,6 +1331,7 @@ function frame(real) {
 
   updateProjectiles(dt);
   magic.update(dt);
+  relics.update(dt, weapon, held > 0.18 && w.charge ? levelOf(w) : 0);
   mixLoops();
   if (vents.length && (nextPuff -= dt) <= 0) {
     nextPuff = 0.16;

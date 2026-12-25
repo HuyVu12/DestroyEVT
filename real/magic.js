@@ -75,7 +75,7 @@ export class Band {
 }
 
 /** Jagged path: the middle of each stretch is pushed aside, again and again. */
-function jagged(from, to, rounds, rough) {
+export function jagged(from, to, rounds, rough) {
   let list = [from.clone(), to.clone()], d = from.distanceTo(to) * rough;
   for (let r = 0; r < rounds; r++, d *= 0.55) list = list.flatMap((p, i) => (i ? [list[i - 1].clone().add(p).multiplyScalar(0.5).add(V(rand(-d, d), rand(-d, d) * 0.5, rand(-d, d))), p] : [p]));
   return list;
@@ -580,6 +580,8 @@ export function createMagic(on) {
 
   const screen = new THREE.Vector2();
   return {
+    /** What other magic may use. */
+    fx: { blow, shockwave, pillar, burst },
     /** `hand`: where it leaves, `eye` and `dir`: where the caster looks. */
     cast(id, hand, eye, dir, big = 1) {
       const hit = on.world().raycast(eye.clone(), dir.clone(), true), far = 55;
