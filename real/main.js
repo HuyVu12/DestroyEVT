@@ -182,15 +182,17 @@ function softTexture() {
   return new THREE.CanvasTexture(c);
 }
 const soft = softTexture();
-const sprites = Array.from({ length: 260 }, () => {
+// The first 260 are for whatever happens and are taken over by the next thing; the rest only for what must last, the great clouds.
+const SHORT = 260, LONG = 170;
+const sprites = Array.from({ length: SHORT + LONG }, () => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, depthWrite: false }));
   s.visible = false;
   scene.add(s);
   return { s, life: 0 };
 });
-let nextSprite = 0;
-function sprite(at, { color, size, grow = 1, life, speed = 0, rise = 0, opacity = 0.8, glow = 0 }) {
-  const p = sprites[nextSprite++ % sprites.length];
+let nextSprite = 0, nextKept = 0;
+function sprite(at, { color, size, grow = 1, life, speed = 0, rise = 0, opacity = 0.8, glow = 0, keep = false }) {
+  const p = sprites[keep ? SHORT + (nextKept++ % LONG) : nextSprite++ % SHORT];
   p.s.position.copy(at);
   p.s.material.color.set(color).multiplyScalar(glow || 1);
   p.s.material.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;

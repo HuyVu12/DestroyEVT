@@ -106,7 +106,7 @@ export function createMagic(on) {
   const domes = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), domeMaterial(0xffffff))));
   const rune = circleTexture(), circles = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), circleMaterial(rune))));
   const bands = [0, 1, 2, 3].map(() => { const b = new Band(color.bolt); add(b.mesh); return b; });
-  const pillars = [0, 1].map(() => { const b = new Band(0xffffff, 2); add(b.mesh); return b; });
+  const pillars = [0, 1, 2, 3, 4, 5].map(() => { const b = new Band(0xffffff, 2); add(b.mesh); return b; });
   // a bright ring that runs out over the ground
   const ringMap = (() => {
     const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), g = c.getContext('2d'), r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
@@ -183,6 +183,28 @@ export function createMagic(on) {
       b.mesh.material.uniforms.power.value = Math.max(0, 1 - t) ** 1.2;
       return t < 1;
     }, end() { if (b.token === token) b.mesh.visible = false; } });
+  }
+  /** A cloud that climbs on its stalk and rolls out at the top, fire first and smoke after. `wide`: half its cap. */
+  function cloud(ground, wide, tall, time = 2.2) {
+    let t = 0, due = 0, ring = 0;
+    start({ step(dt) {
+      t += dt;
+      if (t > time) return false;
+      if ((due -= dt) > 0) return true;
+      due = 0.09;
+      const hot = t < 0.8, w = wide * (0.4 + 0.6 * smooth(t, 0, time)), top = tall * (0.3 + 0.7 * smooth(t, 0, time * 0.9));
+      const puff = (x, y, z, size, color, life, rise, keep = true) => sprite(ground.clone().add(V(x, y, z)), { color: hot ? color[0] : color[1], size, grow: 1.6, life: hot ? life * 0.4 : life, speed: 0.5, rise, glow: hot ? 1.9 : 0, opacity: hot ? 0.8 : 0.75, keep });
+      puff(rand(-0.2, 0.2) * w, rand(0.15, 0.85) * top, rand(-0.2, 0.2) * w, w * 0.65, [0xff7a22, 0x514840], 2.6, 1.3);
+      for (let i = 0; i < 3; i++) {
+        const a = (ring += 2.4), r = w * rand(0.25, 0.9);
+        puff(Math.cos(a) * r, top + rand(-0.2, 0.3) * w, Math.sin(a) * r, w * rand(0.75, 1.15), [0xffa838, i ? 0x5e544b : 0x83776a], rand(2.4, 3.2), 0.8);
+      }
+      if (t < 0.8) for (let i = 0; i < 2; i++) { // dust running out along the ground
+        const a = rand(0, 6.3), r = w * (0.6 + t * 1.6);
+        sprite(ground.clone().add(V(Math.cos(a) * r, 0.4, Math.sin(a) * r)), { color: 0xa89b86, size: w * 0.45, grow: 2.4, life: 1.8, speed: 2, rise: 0.4, opacity: 0.55, keep: true });
+      }
+      return true;
+    }, end() {} });
   }
   /**
    * The blow a gathered spell lands on top of what it does anyway: the picture jumps and stands for a moment,
@@ -261,6 +283,7 @@ export function createMagic(on) {
       at.addScaledVector(dir, there ? Math.max(0, hit.distance - 0.15) : step);
       c.head.visible = c.tail.visible = true;
       c.head.position.copy(at);
+      if (!rock && size > 0.35) sprite(at, { color: 0xff8a20, size: size * 5, grow: 0.5, life: 0.09, glow: 2.2, opacity: 0.85, keep: true }); // a gathered one burns like a small sun
       c.tail.position.copy(at);
       c.tail.scale.set(size, size, Math.max(0.1, long));
       c.head.rotation.x += spin.x * dt; c.head.rotation.y += spin.y * dt;
@@ -288,6 +311,7 @@ export function createMagic(on) {
         on.ignite(at, 5 * big);
         burst(at, 3.2 * big, 0xff6a20, 0.35);
         blow(at, big, 0xff7a22);
+        if (big > 1.8 && !on.indoors()) cloud(floorBelow(at), 1.3 * big, 4 * big);
         for (let i = 0; i < (big - 1) * 6; i++) { const near = at.clone().add(V(rand(-1.5, 1.5) * big, rand(0, 1), rand(-1.5, 1.5) * big)); wait(0.06 + i * 0.05, () => on.explode(near, 0.3)); }
       });
     },
@@ -355,7 +379,7 @@ export function createMagic(on) {
           on.explode(at, tnt);
           burst(at, 2.5 + size * 4, 0xff7a30, 0.3, 0.8);
           if (size > 0.3) on.ignite(at, size > 1 ? 9 : 5);
-          if (size > 1) blow(at, big, 0xff5a1c);
+          if (size > 1) { blow(at, big, 0xff5a1c); if (!inside) cloud(floorBelow(at), 1.9 * big ** 0.7, 7 * big ** 0.8); }
           for (let i = 0; i < 12; i++) chip(at, 0x2b2523, size * 0.09, rand(4, 11), rand(0.6, 1.4));
           if (!hit.piece) on.scorch(at, hit.normal, Math.min(4.5, 1 + size * 2.6));
         });
@@ -578,7 +602,7 @@ export function createMagic(on) {
     },
   };
 
-  Object.assign(cast, newSpells({ on, add, burst, blow, shockwave, pillar, sigil, headroom, floorBelow, below, replace, comet, wait, start, ringMap, now: () => time }));
+  Object.assign(cast, newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, comet, wait, start, ringMap, now: () => time }));
 
   const screen = new THREE.Vector2();
   return {

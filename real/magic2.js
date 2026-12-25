@@ -10,7 +10,7 @@ const UP = V(0, 1, 0), DOWN = V(0, -1, 0);
 const smooth = THREE.MathUtils.smoothstep;
 const glowing = (color, k, extra) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, ...extra });
 
-export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, headroom, floorBelow, below, replace, comet, wait, start, now, ringMap }) {
+export function newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigil, headroom, floorBelow, below, replace, comet, wait, start, now, ringMap }) {
   const { sprite, chip } = on;
   const flat = (dir) => dir.clone().setY(0).normalize();
 
@@ -37,13 +37,13 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
   water.renderOrder = 2;
   // the dragon: head with jaws, horns and eyes, and a body of scales that follows it
   const fire = (hex, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k) });
-  const scaly = (glow) => new THREE.MeshStandardMaterial({ color: 0x7a1c06, emissive: 0xff4206, emissiveIntensity: glow, roughness: 0.35, metalness: 0.45, flatShading: true });
+  const scaly = (glow) => new THREE.MeshStandardMaterial({ color: 0x7a1c06, emissive: 0xff4206, emissiveIntensity: glow, roughness: 0.35, metalness: 0.45 });
   const head = new THREE.Group(), skin = scaly(0.75), bright = fire(0xffc04a, 2.4);
   {
     const part = (geo, mat, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); head.add(m); return m; };
-    part(new THREE.IcosahedronGeometry(0.5, 1), skin, 0, 0.05, 0).scale.set(0.9, 0.75, 1.1);
-    part(new THREE.ConeGeometry(0.34, 0.95, 6), skin, 0, 0.1, 0.78, Math.PI / 2);
-    part(new THREE.ConeGeometry(0.25, 0.8, 6), skin, 0, -0.3, 0.62, Math.PI / 2 + 0.3);
+    part(new THREE.SphereGeometry(0.5, 20, 14), skin, 0, 0.05, 0).scale.set(0.9, 0.75, 1.1);
+    part(new THREE.ConeGeometry(0.34, 0.95, 16), skin, 0, 0.1, 0.78, Math.PI / 2);
+    part(new THREE.ConeGeometry(0.25, 0.8, 14), skin, 0, -0.3, 0.62, Math.PI / 2 + 0.3);
     part(new THREE.ConeGeometry(0.16, 0.5, 6), bright, 0, -0.12, 0.6, Math.PI / 2); // the glow in its throat
     for (const s of [-1, 1]) {
       part(new THREE.ConeGeometry(0.11, 0.95, 5), bright, s * 0.3, 0.45, -0.45, -1.05, -s * 0.25);
@@ -54,7 +54,7 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
   }
   add(head);
   const SCALES = 46;
-  const scale = mergeGeometries([new THREE.IcosahedronGeometry(0.34, 0), new THREE.ConeGeometry(0.09, 0.5, 4).translate(0, 0.45, 0).rotateX(-0.5).toNonIndexed()].map((g) => (g.index ? g.toNonIndexed() : g)));
+  const scale = mergeGeometries([new THREE.SphereGeometry(0.34, 12, 9).scale(1, 0.92, 1.3), new THREE.ConeGeometry(0.09, 0.5, 6).translate(0, 0.45, 0).rotateX(-0.5).toNonIndexed()].map((g) => (g.index ? g.toNonIndexed() : g)));
   const body = add(new THREE.InstancedMesh(scale, scaly(1.15), SCALES));
   // a hammer of the gods: gold light with bright edges, held at the end of its haft
   const giant = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: 0xffc14a, metalness: 1, roughness: 0.22, emissive: 0x552a00, transparent: true }), edge = new THREE.LineBasicMaterial({ color: new THREE.Color(0xffe9a8).multiplyScalar(3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -131,6 +131,12 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
         loop('wind', 0.5 * k, 1.4);
         for (let i = 0; i < 3; i++) chip(at.clone().add(V(rand(-R, R), 0.1, rand(-R, R))), i ? 0xffd27a : 0xffffff, 0.02, rand(3, 9), rand(0.3, 0.8), 7, 6);
         if (Math.random() < dt * 14) sprite(at.clone().add(V(rand(-R, R), 0.3, rand(-R, R))), { color: 0x6a625a, size: R, grow: 3, life: 1.6, speed: 1.2, rise: 1.8, opacity: 0.4 });
+        if (big > 1.5 && !inside && Math.random() < dt * 9 * (big - 1)) {
+          const a = rand(0, 6.3), near = floorBelow(at.clone().add(V(Math.cos(a), 0, Math.sin(a)).multiplyScalar(R * rand(1.6, 4))), 1.5);
+          pillar(near, 45, R * rand(0.22, 0.4), 0xffdc90, 0.45);
+          shockwave(near, R * 1.8, 0xffd27a, 0.4);
+          wait(0.1, () => on.explode(near, 0.25 * big));
+        }
         if ((bite -= dt) <= 0) {
           bite = 0.11;
           const h = at.clone().addScaledVector(UP, rand(0.3, Math.min(tall, 9)));
@@ -516,7 +522,7 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
       sigil(ground, UP, reach * 0.7, 'nova', GATHER);
       sweep(60, 2600, GATHER, 0.5, 'sawtooth');
       sweep(200, 6000, GATHER, 0.45);
-      let t = 0, burstAt = 0, smoke = 0;
+      let t = 0, burstAt = 0;
       start({ id: 'nova', step(dt) {
         const world = on.world();
         t += dt;
@@ -561,20 +567,11 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
           play('boom', { vol: 1.3, rate: 0.6, wet: 1, delay: 0.18 });
           sweep(90, 20, 2.4, 1, 'sine');
           rumble(1);
+          cloud(ground, reach * (inside ? 0.25 : 0.55), inside ? room * 0.6 : 5 + reach * 1.3, 2.4);
           return true;
         }
-        // the cloud climbs on its stalk and rolls out at the top
-        const u = t - burstAt, k = smooth(u, 0, 2.2), top = inside ? room * 0.6 : 4 + reach * 1.5 * k;
-        on.glow(ground.clone().addScaledVector(UP, top), 260 * (1 - smooth(u, 0, 2.4)), 0xff9040);
-        if (u < 2.2 && (smoke -= dt) <= 0) {
-          smoke = 0.035;
-          const wide = reach * (0.16 + 0.34 * k), hot = u < 0.9;
-          sprite(ground.clone().add(V(rand(-0.6, 0.6), rand(0.3, top * 0.9), rand(-0.6, 0.6))), { color: hot ? 0xff7a22 : 0x4a423c, size: wide * 0.45, grow: 2, life: hot ? 0.5 : 2.2, speed: 0.4, rise: 2.4, glow: hot ? 1.8 : 0, opacity: 0.55 });
-          for (let i = 0; i < 2; i++) {
-            const a = rand(0, 6.28), r = wide * rand(0.3, 1);
-            sprite(ground.clone().add(V(Math.cos(a) * r, top + rand(-0.6, 0.9), Math.sin(a) * r)), { color: hot ? 0xffa030 : 0x5c524a, size: wide * rand(0.5, 0.8), grow: 1.9, life: hot ? 0.7 : rand(2.2, 3.6), speed: 0.9, rise: 1.2, glow: hot ? 2 : 0, opacity: hot ? 0.7 : 0.55 });
-          }
-        }
+        const u = t - burstAt;
+        on.glow(ground.clone().addScaledVector(UP, inside ? 2 : 8), 260 * (1 - smooth(u, 0, 2.4)), 0xff9040);
         return u < 2.4;
       }, end() { star.visible = halo.visible = false; } });
     },
@@ -582,13 +579,20 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, sigil, head
     /** Time stands: everything loose hangs where it is. Shoot it, then let it all fall. */
     still({ eye, to, big }) {
       replace('still');
-      const inside = on.indoors(), R = (inside ? 4.5 : 11) * big ** 0.6, LIFE = 5 * big ** 0.6, at = to.clone().lerp(eye, to.distanceTo(eye) < R * 0.7 ? 0 : 0.12);
+      // never so wide that the one casting stands inside it and sees nothing
+      const inside = on.indoors(), R = Math.min((inside ? 4.5 : 11) * big ** 0.6, Math.max(inside ? 4.5 : 9, to.distanceTo(eye) * 0.85)), LIFE = 5 * big ** 0.6, at = to.clone().lerp(eye, to.distanceTo(eye) < R * 0.7 ? 0 : 0.12);
       const world = on.world(), held = new Set();
       sweep(3000, 90, 0.9, 0.5, 'sine');
       sweep(1500, 200, 0.8, 0.35);
       play('glass', { vol: 0.8, rate: 0.4, wet: 1 });
       on.flare(0.6);
       on.freeze(0.12);
+      sigil(floorBelow(at), UP, R * 0.9, 'still', LIFE);
+      shockwave(floorBelow(at), R, 0x9fd0ff, 0.5);
+      for (let i = 0, n = Math.round(45 * big); i < n; i++) { // motes that hang where they are
+        const spot = V(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(R * rand(0.25, 0.95)).add(at);
+        sprite(spot, { color: i % 4 ? 0x8fc8ff : 0xffffff, size: rand(0.07, 0.22), grow: 0.2, life: LIFE * rand(0.8, 1), glow: 3.5, opacity: 0.95, keep: true });
+      }
       // some of what stands comes apart, so that there is something to hang in the air
       world.tear(at.clone(), R * 0.6, Math.round(36 * big), 2400 * big, (p) => p.pos.clone().sub(at).normalize().multiplyScalar(rand(2, 5)).setY(rand(1.5, 4.5)));
       world.gust(at.clone(), UP.clone(), R * 0.6, -2, 650 * big);
