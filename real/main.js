@@ -7,10 +7,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
-import { makeUi } from './ui.js';
+import { makeUi, ITEMS } from './ui.js';
 import { makeWheel } from './wheel.js';
 import { loadWeapons, grenadeModel, chargeModel, clock as clockFace, maulModel } from './weapons.js';
-import { makeRelics, RELICS } from './relics.js';
+import { makeRelics, RELICS, MODES } from './relics.js';
+import { emblem } from './arsenal.js';
 import { createMagic, SPELLS, Band } from './magic.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
@@ -1175,16 +1176,29 @@ function pick(name) {
   unwind();
   ui.hold('weapons', name);
 }
+const MODE_MARKS = { wand: ['ray', 'nova', 'float'], zap: ['bolt', 'hole', 'storm'], frost: ['ice', 'swords', 'shock'], drake: ['dragon', 'fire', 'volcano'] }, modeIcons = {};
 // Taking a thing that holds more than one magic asks which: the game slows to a crawl while you choose.
 const wheel = makeWheel({
   onClose: () => document.body.classList.remove('choosing'),
-  onPick: (id) => { turnTo(SPELLS.findIndex((s) => s.id === id)); sweep(700, 2100, 0.25, 0.2, 'sine'); play('step', { vol: 0.2, rate: 2 }); },
+  onPick: (id) => {
+    if (weapon === 'book') turnTo(SPELLS.findIndex((s) => s.id === id));
+    else {
+      relics.setMode(weapon, MODES[weapon].findIndex((m) => m.id === id));
+      const mode = MODES[weapon][relics.mode(weapon)];
+      ui.say(mode.name, mode.color);
+    }
+    sweep(700, 2100, 0.25, 0.2, 'sine');
+    play('step', { vol: 0.2, rate: 2 });
+  },
   onMove: () => play('step', { vol: 0.07, rate: 2.6, wet: 0 }),
 });
 /** What the thing in hand can be set to, if it can. */
 function magicChoices() {
   if (weapon === 'book') return { title: 'Chọn phép', items: ui.spellChoices(), current: SPELLS[spell].id };
-  return null;
+  const modes = MODES[weapon];
+  if (!modes) return null;
+  const items = modes.map((m, i) => ({ ...m, icon: (modeIcons[m.color + i] ??= emblem(MODE_MARKS[weapon][i], m.color)) }));
+  return { title: ITEMS[weapon][0], items, current: modes[relics.mode(weapon)].id };
 }
 function openWheel() {
   const choices = magicChoices();
@@ -1469,4 +1483,4 @@ renderer.setAnimationLoop(() => {
   if (stale) { stale = false; composer.render(); } // resized or rebuilt behind the panel
 });
 document.body.dataset.ready = 'yes';
-window.game = { get world() { return world; }, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, magic, frame, composer, pick, load, use }; // used by the end-to-end test
+window.game = { get world() { return world; }, relics, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, magic, frame, composer, pick, load, use }; // used by the end-to-end test

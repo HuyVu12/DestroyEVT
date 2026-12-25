@@ -84,16 +84,21 @@ export function makeUi({ saved, save, on }) {
     }
   }
   let fading = 0;
+  /** Name what was just chosen, for a moment. */
+  function flash(text, color = '') {
+    const label = $('held');
+    label.textContent = text;
+    label.style.color = color;
+    label.classList.add('shown');
+    clearTimeout(fading);
+    fading = setTimeout(() => label.classList.remove('shown'), 1500);
+  }
   function hold(kind, id) {
     now[kind] = id;
     for (const b of belts[kind].querySelectorAll('.place:not(#open-bag)')) b.setAttribute('aria-pressed', b.dataset.id === id);
     if (kind === 'weapons') belts.spells.hidden = id !== 'book';
-    const spell = kind === 'spells' || id === 'book', label = $('held');
-    label.textContent = spell && now.spells ? nameOf('spells', now.spells) : nameOf(kind, id);
-    label.style.color = spell && now.spells ? tone(now.spells) : '';
-    label.classList.add('shown');
-    clearTimeout(fading);
-    fading = setTimeout(() => label.classList.remove('shown'), 1500);
+    const spell = (kind === 'spells' || id === 'book') && now.spells;
+    flash(spell ? nameOf('spells', now.spells) : nameOf(kind, id), spell ? tone(now.spells) : '');
   }
 
   // ---------- bag ----------
@@ -187,5 +192,5 @@ export function makeUi({ saved, save, on }) {
   /** The spells taken along, as choices for the wheel. */
   const spellChoices = () => carried.spells.filter(Boolean).map((id) => ({ id, name: nameOf('spells', id), desc: NOTES[id], color: tone(id), icon: pictureOf('spells', id) }));
   drawBelt();
-  return { carried, spellChoices, hold, open, close, next, isOpen: (name) => (name ? panels[name].open : !!opened()) };
+  return { carried, spellChoices, say: flash, hold, open, close, next, isOpen: (name) => (name ? panels[name].open : !!opened()) };
 }

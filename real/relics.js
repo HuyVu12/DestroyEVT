@@ -12,6 +12,34 @@ const TINT = { bow: 0xffd36a, blade: 0x55e0ff, thunder: 0x7ea8ff, wand: 0xff6ad0
 const lit = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k) });
 const glowing = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 
+/** The spells each staff holds, as in the spell book. Entry 0 is what the staff did before. */
+export const MODES = {
+  wand: [
+    { id: 'tia', name: 'Tia phép', desc: 'Dòng tia sáng, cứ sáu tia thì một tia nổ.', color: '#ff6ad0' },
+    { id: 'bom', name: 'Bom sao', desc: 'Quả cầu sáng bay chậm, nổ thành hình ngôi sao.', color: '#ffd24a' },
+    { id: 'nghich', name: 'Phản trọng lực', desc: 'Vật trúng đòn bay lên, lơ lửng rồi rơi mạnh xuống.', color: '#9b7bff' },
+  ],
+  zap: [
+    { id: 'lan', name: 'Sét lan', desc: 'Sét nhảy từ vật này sang vật khác khi giữ nút.', color: '#8fc8ff' },
+    { id: 'cau', name: 'Cầu sét', desc: 'Quả cầu sét chậm, đi qua đâu đánh tới đó rồi nổ.', color: '#ffe04a' },
+    { id: 'troi', name: 'Sét trời', desc: 'Sét đánh từ trời xuống chỗ đang ngắm.', color: '#d9b8ff' },
+  ],
+  frost: [
+    { id: 'phun', name: 'Phun băng', desc: 'Luồng băng phun ra phía trước, đóng băng thứ chạm vào.', color: '#aee8ff' },
+    { id: 'giao', name: 'Giáo băng', desc: 'Giáo băng to bay thẳng, xuyên vài vật rồi vỡ tan.', color: '#4fd8ff' },
+    { id: 'vong', name: 'Vòng băng', desc: 'Vòng gai băng mọc từ đất quanh chỗ ngắm.', color: '#c4b0ff' },
+  ],
+  drake: [
+    { id: 'khe', name: 'Khè lửa', desc: 'Luồng lửa phun ra phía trước.', color: '#ff6a14' },
+    { id: 'dan', name: 'Đạn nổ rồng', desc: 'Quả cầu lửa bay chậm, nổ khi chạm đất.', color: '#ff3a1a' },
+    { id: 'than', name: 'Mưa than lửa', desc: 'Than lửa rơi phủ chỗ đang ngắm khi giữ nút.', color: '#ffcf4a' },
+  ],
+};
+const picked = { wand: 0, zap: 0, frost: 0, drake: 0 };
+/** Colour of the spell in hand, as a hex number. */
+const hexOf = (name) => parseInt(MODES[name][picked[name]].color.slice(1), 16);
+const shade = (mat, hex, k) => mat.color.set(hex).multiplyScalar(k);
+
 /** A hammer head on a short wrapped handle, its grip at the origin. */
 function maulModel({ add, box }, { gunmetal, steel, brass, leather }) {
   const g = new THREE.Group(), runes = lit(TINT.thunder, 2.4);
@@ -142,6 +170,7 @@ export function relicModels(kit) {
     hand(flick, 0, 0, 0, { r: 0.015, turn: TURN, arm: [0.35, -0.55, 1] });
     g.add(flick);
     const muzzle = V(0, 0.36, 0).applyEuler(rod.rotation);
+    let hue = -1;
     return view('wand', g, muzzle, flick, {
       update(dt, t, since) {
         const s = Math.max(0, 1 - since * 9);
@@ -149,6 +178,7 @@ export function relicModels(kit) {
         star.rotation.set(t * 3, t * 4, 0);
         star.scale.setScalar(1 + s * 0.8 + 0.12 * Math.sin(t * 8));
         halo.rotation.set(t * 2.2, t * 1.4, 0);
+        if (hue !== hexOf('wand')) { hue = hexOf('wand'); shade(star.material, hue, 4); shade(halo.material, hue, 1.2); }
       },
     });
   }
@@ -182,8 +212,9 @@ export function relicModels(kit) {
     }
     const orb = add(head, lit(TINT.zap, 3), new THREE.IcosahedronGeometry(0.03, 1), 0, 0.06, 0);
     const arcs = [0, 1].map(() => { const b = new Band(TINT.zap, 16); head.add(b.mesh); return b; });
-    let beat = 0;
+    let beat = 0, hue = -1;
     return (t, s) => {
+      if (hue !== hexOf('zap')) { hue = hexOf('zap'); shade(orb.material, hue, 3); for (const b of arcs) b.mesh.material.uniforms.color.value.set(hue); }
       orb.scale.setScalar(1 + 0.2 * Math.sin(t * 23) + s * 0.5);
       if (t < beat) return;
       beat = t + 0.05;
@@ -199,7 +230,12 @@ export function relicModels(kit) {
     }
     head.add(spikes);
     add(head, brass, new THREE.CylinderGeometry(0.032, 0.018, 0.04, 8), 0, -0.02, 0);
-    return (t, s) => { spikes.rotation.y = t * (0.8 + s * 6); ice.emissiveIntensity = 0.45 + 0.15 * Math.sin(t * 4) + s; };
+    let hue = -1;
+    return (t, s) => {
+      if (hue !== hexOf('frost')) { hue = hexOf('frost'); ice.color.set(hue); ice.emissive.set(hue); }
+      spikes.rotation.y = t * (0.8 + s * 6);
+      ice.emissiveIntensity = 0.45 + 0.15 * Math.sin(t * 4) + s;
+    };
   });
   const drake = () => staff('drake', walnut, (head) => {
     const scale = new THREE.MeshStandardMaterial({ color: 0x8a1f10, roughness: 0.35, metalness: 0.55, flatShading: true }), horn = new THREE.MeshStandardMaterial({ color: 0xe8d8b0, roughness: 0.5 });
@@ -217,7 +253,7 @@ export function relicModels(kit) {
     jaw.position.set(0, 0.04, -0.034);
     head.add(jaw);
     const ember = add(head, throat, new THREE.SphereGeometry(0.018, 10, 8), 0, 0.085, -0.028);
-    return (t, s) => { jaw.rotation.x = -0.25 - s * 0.45; throat.color.set(TINT.drake).multiplyScalar(1.5 + s * 5 + 0.4 * Math.sin(t * 9)); ember.scale.setScalar(1 + s * 0.6); };
+    return (t, s) => { jaw.rotation.x = -0.25 - s * 0.45; throat.color.set(hexOf('drake')).multiplyScalar(1.5 + s * 5 + 0.4 * Math.sin(t * 9)); ember.scale.setScalar(1 + s * 0.6); };
   });
 
   function gauntlet() {
@@ -416,15 +452,16 @@ export function makeRelics(on) {
   scene.add(sky.mesh);
   let flash = 0;
   const strikes = [];
-  function lightning(at) {
+  function lightning(at, hue = TINT.thunder) {
     const top = at.clone().add(V(rand(-4, 4), 30, rand(-4, 4))), lines = [{ points: jagged(top, at, 5, 0.1), width: 0.5, thin: 0.7 }];
     for (let i = 0; i < 3; i++) {
       const from = lines[0].points[(8 + i * 7) % lines[0].points.length];
       lines.push({ points: jagged(from, from.clone().add(V(rand(-5, 5), rand(-7, -2), rand(-5, 5))), 3, 0.18), width: 0.16 });
     }
+    sky.mesh.material.uniforms.color.value.set(hue);
     sky.draw(lines);
     flash = 0.22;
-    on.glow(at, 300, TINT.thunder);
+    on.glow(at, 300, hue);
     play('boom', { vol: 1, rate: 1.5, wet: 1 });
     sweep(6000, 200, 0.4, 0.6);
     on.shake(0.5);
@@ -646,7 +683,402 @@ export function makeRelics(on) {
     on.punch(3 + level * 6);
   }
 
+  // ---------- wand, bomb: slow glowing orbs that burst into a star ----------
+  const orbGeo = new THREE.IcosahedronGeometry(0.1, 1), orbMat = lit(0xffffff, 4);
+  const orbs = Array.from({ length: 8 }, () => ({ m: add(new THREE.Mesh(orbGeo, orbMat)), busy: false, dir: V(), left: 0, hue: 0 }));
+  const starBand = new Band(TINT.wand, 300);
+  scene.add(starBand.mesh);
+  const stars = [];
+  let orbNext = 0;
+  function orbFire(from, at) {
+    if (time < orbNext) return;
+    orbNext = time + 0.32;
+    const o = next(orbs);
+    o.m.position.copy(from);
+    o.dir.copy(at).sub(from).normalize();
+    o.hue = hexOf('wand');
+    o.left = 3.2;
+    o.m.scale.setScalar(1);
+    o.m.visible = true;
+    orbMat.color.set(o.hue).multiplyScalar(4);
+    play('swing', { vol: 0.35, rate: 1.7, gap: 0.2 });
+    sweep(700, 1300, 0.25, 0.1, 'triangle');
+  }
+  function orbFly(o, dt) {
+    const world = on.world(), step = 11 * dt, hit = world.raycast(o.m.position.clone(), o.dir.clone());
+    if (!hit || hit.distance > step) {
+      o.m.position.addScaledVector(o.dir, step);
+      o.m.scale.setScalar(1 + 0.15 * Math.sin(time * 18));
+      sprite(o.m.position, { color: o.hue, size: 0.32, grow: 2, life: 0.3, glow: 2.5, opacity: 0.6 });
+      if ((o.left -= dt) <= 0) { o.busy = o.m.visible = false; starBurst(o.m.position, o.dir, o.hue); }
+      return;
+    }
+    o.busy = o.m.visible = false;
+    starBurst(hit.point, o.dir, o.hue, hit.normal);
+  }
+  /** A star that opens out from the point, in the plane facing the shot. */
+  function starBurst(at, dir, hue, normal) {
+    const u = V().crossVectors(dir, UP);
+    if (u.lengthSq() < 1e-4) u.set(1, 0, 0);
+    u.normalize();
+    const v = V().crossVectors(u, dir).normalize();
+    stars.push({ at: at.clone(), u, v, hue, t: 0 });
+    knock(at, 2.4, dir, 5000, 6, null, 30);
+    if (normal) on.explode(at.clone().addScaledVector(normal, 0.15), 0.12);
+    on.fx.burst(at.clone(), 1.6, hue, 0.35, 2);
+    sprite(at, { color: hue, size: 2.8, grow: 2, life: 0.2, glow: 4, opacity: 0.9 });
+    for (let i = 0; i < 22; i++) chip(at, i % 2 ? hue : 0xffffff, 0.015, rand(4, 9), rand(0.3, 0.6), 6, 6);
+    on.glow(at, 140, hue);
+    on.shake(0.2);
+    play('boom', { vol: 0.45, rate: 1.9, gap: 0.1 });
+    sweep(2600, 700, 0.4, 0.18, 'triangle');
+  }
+  function starTick(dt) {
+    if (!stars.length) { starBand.mesh.visible = false; return; }
+    const lines = [];
+    for (let i = stars.length - 1; i >= 0; i--) {
+      const s = stars[i];
+      s.t += dt;
+      const k = s.t / 0.55;
+      if (k >= 1) { stars.splice(i, 1); continue; }
+      const R = 0.5 + 2.2 * (1 - (1 - k) ** 3), w = 0.14 * (1 - k) + 0.02;
+      const outline = [];
+      for (let p = 0; p <= 10; p++) {
+        const a = (p * Math.PI) / 5 - Math.PI / 2, r = (p % 2 ? 0.42 : 1) * R;
+        outline.push(s.at.clone().addScaledVector(s.u, Math.cos(a) * r).addScaledVector(s.v, Math.sin(a) * r));
+      }
+      lines.push({ points: outline, width: w, thin: 0.3 });
+      for (let p = 0; p < 10; p += 2) {
+        const a = (p * Math.PI) / 5 - Math.PI / 2, tip = s.at.clone().addScaledVector(s.u, Math.cos(a) * R).addScaledVector(s.v, Math.sin(a) * R);
+        lines.push({ points: [s.at.clone(), s.at.clone().lerp(tip, 0.5), tip], width: w * 0.8, thin: 0.1 });
+      }
+    }
+    if (!lines.length) { starBand.mesh.visible = false; return; }
+    starBand.mesh.material.uniforms.color.value.set(stars[stars.length - 1]?.hue ?? TINT.wand);
+    starBand.draw(lines);
+  }
+
+  // ---------- wand, lift: what is hit floats up, hangs, then falls hard ----------
+  const lift = new Band(TINT.wand, 2);
+  scene.add(lift.mesh);
+  let liftLeft = 0, pulseNext = 0;
+  const aloft = [];
+  function pulseFire() {
+    const from = on.muzzle(), { at } = target(40), hue = hexOf('wand');
+    lift.mesh.material.uniforms.color.value.set(hue);
+    lift.beam(from, at, 0.06);
+    liftLeft = 0.12;
+    lift.mesh.visible = true;
+    sprite(at, { color: hue, size: 1.4, grow: 3, life: 0.3, glow: 3, opacity: 0.8 });
+    on.glow(at, 90, hue);
+    loop('pull', 0.3, 1.2);
+    play('float', { vol: 0.25, rate: 1.1, gap: 0.12 });
+    if (time < pulseNext) return;
+    pulseNext = time + 0.3;
+    const world = on.world();
+    knock(at, 2.4, UP, 2600, 2, null, 24);
+    for (const piece of world.loose(at, 3.4, 60)) {
+      if (!piece.body || piece.gone || aloft.some((f) => f.piece === piece) || aloft.length >= 90) continue;
+      piece.body.setGravityScale(0, true);
+      aloft.push({ piece, y: piece.pos.y, t: 0, hue });
+    }
+    on.fx.shockwave(at.clone(), 3.4, hue);
+    on.shake(0.12);
+  }
+  function floatTick(dt) {
+    const world = on.world();
+    for (let i = aloft.length - 1; i >= 0; i--) {
+      const f = aloft[i], p = f.piece;
+      f.t += dt;
+      if (p.gone || !p.body) { aloft.splice(i, 1); continue; }
+      if (f.t < 1.2) {
+        const lv = p.body.linvel(), target = f.y + 2.4 * Math.min(1, f.t / 0.8), want = Math.max(-2, Math.min(4, (target - p.pos.y) * 4));
+        p.body.setLinvel({ x: lv.x * 0.9, y: want, z: lv.z * 0.9 }, true);
+        Object.assign(p, { born: world.time, calm: 0, limit: 40, prevSpeed: 0 });
+        if (Math.random() < dt * 6) sprite(p.pos, { color: f.hue, size: 0.3, grow: 1.2, life: 0.35, glow: 2.5, opacity: 0.5 });
+      } else { // the drop: gravity back on, and a shove down
+        p.body.setGravityScale(1, true);
+        p.body.setLinvel({ x: 0, y: -24, z: 0 }, true);
+        sprite(p.pos, { color: 0xffffff, size: 0.6, grow: 2, life: 0.25, glow: 3, opacity: 0.7 });
+        aloft.splice(i, 1);
+        if (aloft.length < 40 && Math.random() < 0.3) on.shake(0.12);
+      }
+    }
+  }
+
+  // ---------- staff of lightning, ball: a slow ball that zaps what it passes, then bursts ----------
+  const ballArc = new Band(TINT.zap, 320);
+  scene.add(ballArc.mesh);
+  const ballGeo = new THREE.IcosahedronGeometry(0.2, 1), ballMat = lit(0xffffff, 3);
+  const balls = Array.from({ length: 4 }, () => ({ m: add(new THREE.Mesh(ballGeo, ballMat)), busy: false, dir: V(), life: 0, zap: 0, burst: -1, rays: [], hue: 0 }));
+  let ballNext = 0;
+  function ballFire(from, at) {
+    if (time < ballNext) return;
+    ballNext = time + 0.6;
+    const b = next(balls);
+    b.m.position.copy(from);
+    b.dir.copy(at).sub(from).normalize();
+    b.hue = hexOf('zap');
+    b.life = 2.8;
+    b.zap = 0;
+    b.burst = -1;
+    ballMat.color.set(b.hue).multiplyScalar(3);
+    b.m.visible = true;
+    play('metal', { vol: 0.3, rate: 2.6, gap: 0.2 });
+    loop('laser', 0.22, 0.8);
+  }
+  function ballBurst(b) {
+    const c = b.m.position.clone();
+    b.burst = 0;
+    b.rays = [];
+    for (let i = 0; i < 9; i++) {
+      const d = V(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize();
+      b.rays.push(jagged(c, c.clone().addScaledVector(d, 2.6), 3, 0.3));
+    }
+    knock(c, 2.6, b.dir, 6000, 6, null, 30);
+    on.glow(c, 160, b.hue);
+    on.fx.burst(c.clone(), 2.4, b.hue, 0.4, 2);
+    sprite(c, { color: b.hue, size: 3, grow: 2.5, life: 0.25, glow: 4, opacity: 0.9 });
+    on.shake(0.3);
+    play('boom', { vol: 0.6, rate: 2.2, gap: 0.1 });
+    sweep(5000, 300, 0.3, 0.22, 'noise');
+  }
+  function ballTick(dt, lines) {
+    const world = on.world();
+    for (const b of balls) {
+      if (!b.busy) continue;
+      if (b.burst >= 0) { // the burst: its rays fade out over a third of a second
+        b.burst += dt;
+        const w = 0.09 * Math.max(0, 1 - b.burst / 0.35);
+        if (b.burst >= 0.35) { b.busy = b.m.visible = false; continue; }
+        for (const r of b.rays) lines.push({ points: r, width: w, thin: 0.2 });
+        ballArc.mesh.material.uniforms.color.value.set(b.hue);
+        continue;
+      }
+      const step = 9 * dt, hit = world.raycast(b.m.position.clone(), b.dir.clone());
+      if (hit && hit.distance <= step) { b.m.position.copy(hit.point); ballBurst(b); continue; }
+      b.m.position.addScaledVector(b.dir, step);
+      b.m.scale.setScalar(1 + 0.12 * Math.sin(time * 20));
+      const at = b.m.position;
+      if ((b.life -= dt) <= 0) { ballBurst(b); continue; }
+      if ((b.zap -= dt) <= 0) { // zap everything it passes and chain to the nearest few
+        b.zap = 0.12;
+        const near = [...world.within(at, 1.7)].filter((p) => !p.gone && !p.ice).sort((x, y) => x.pos.distanceTo(at) - y.pos.distanceTo(at)).slice(0, 3);
+        knock(at, 1.7, b.dir, 1800, 2.5, null, 10);
+        for (const p of near) lines.push({ points: jagged(at, p.pos.clone(), 2, 0.25), width: 0.05, thin: 0.5 });
+        if (near.length) play('metal', { vol: 0.15, rate: 2.2, gap: 0.09 });
+        on.glow(at, 60, b.hue);
+      }
+      for (let i = 0; i < 2; i++) lines.push({ points: jagged(at, at.clone().add(V(rand(-0.6, 0.6), rand(-0.6, 0.6), rand(-0.6, 0.6))), 2, 0.3), width: 0.045, thin: 0.5 });
+      sprite(at, { color: b.hue, size: 0.5, grow: 1.5, life: 0.12, glow: 3, opacity: 0.6 });
+      loop('laser', 0.22, 0.8 + 0.3 * Math.sin(time * 4));
+    }
+  }
+
+  // ---------- staff of lightning, sky: bolts from the sky where it is aimed ----------
+  let skyNext = 0;
+  function skyFire() {
+    if (time < skyNext) return;
+    skyNext = time + 0.35;
+    const { at } = target(60), hue = hexOf('zap');
+    sweep(200, 1200, 0.25, 0.12, 'sine');
+    for (let i = 0; i < 3; i++) {
+      const a = rand(0, 6.3), r = i ? rand(0.8, 2.2) : 0;
+      strikes.push({ t: i * 0.09, at: at.clone().add(V(Math.cos(a) * r, 0, Math.sin(a) * r)), hue, tnt: 0.12 });
+    }
+  }
+
+  // ---------- staff of frost, spear: a long spear of ice that pierces and shatters ----------
+  const spearGeo = new THREE.ConeGeometry(0.045, 1.5, 6).rotateX(Math.PI / 2), spearMat = lit(0xffffff, 2.6);
+  const spears = Array.from({ length: 8 }, () => ({ m: add(new THREE.Mesh(spearGeo, spearMat)), busy: false, dir: V(), left: 0, through: 0, done: null, hue: 0 }));
+  let spearNext = 0;
+  function spearFire() {
+    if (time < spearNext) return;
+    spearNext = time + 0.32;
+    const from = on.muzzle(), { at } = target(80), s = next(spears);
+    s.m.position.copy(from);
+    s.dir.copy(at).sub(from).normalize();
+    s.m.lookAt(from.clone().add(s.dir));
+    s.hue = hexOf('frost');
+    s.left = 60;
+    s.through = 3;
+    s.done = new Set();
+    s.m.visible = true;
+    spearMat.color.set(s.hue).multiplyScalar(2.6);
+    play('glass', { vol: 0.5, rate: 1.4, gap: 0.15 });
+    sweep(3000, 1200, 0.15, 0.16, 'triangle');
+    loop('wind', 0.22, 2.0);
+  }
+  function spearEnd(s, at) {
+    s.busy = s.m.visible = false;
+    if (!at) return;
+    const world = on.world();
+    for (let i = 0; i < 22; i++) chip(at, i % 3 ? 0xd8f6ff : s.hue, rand(0.015, 0.03), rand(3, 8), rand(0.4, 0.8), 6, 9);
+    sprite(at, { color: s.hue, size: 1.4, grow: 2.5, life: 0.25, glow: 3, opacity: 0.7 });
+    on.fx.burst(at.clone(), 1.2, s.hue, 0.3, 1.5);
+    on.glow(at, 90, s.hue);
+    world.chill(at, 2.4);
+    knock(at, 1.6, s.dir, 3000, 4, null, 14);
+    on.shake(0.1);
+    play('glass', { vol: 0.8, rate: 0.8, gap: 0.1 });
+    play('metal', { vol: 0.4, rate: 1.6, gap: 0.1 });
+  }
+  function spearFly(s, dt) {
+    const world = on.world();
+    let step = 70 * dt;
+    const at = s.m.position;
+    while (step > 0 && s.busy) {
+      const hit = world.raycast(at.clone(), s.dir.clone());
+      if (!hit || hit.distance > step) { at.addScaledVector(s.dir, step); s.left -= step; break; }
+      step -= hit.distance + 0.05;
+      s.left -= hit.distance;
+      at.copy(hit.point);
+      if (!hit.piece) return spearEnd(s, at);
+      knock(at, 0.4, s.dir, 9000, 9, s.done, 8);
+      world.chill(at, 0.9);
+      for (let i = 0; i < 6; i++) chip(at, 0xd8f6ff, 0.02, 6, 0.4, 6, 5);
+      at.addScaledVector(s.dir, 0.05);
+      if (--s.through < 0) return spearEnd(s, at);
+    }
+    if (s.busy) sprite(at, { color: s.hue, size: 0.25, grow: 0.5, life: 0.18, glow: 2.5, opacity: 0.7 });
+    if (s.busy && s.left <= 0) spearEnd(s, null);
+  }
+
+  // ---------- staff of frost, ring: spikes of ice climb out of the ground around the aim ----------
+  const spikeGeo = new THREE.ConeGeometry(0.11, 1, 5).translate(0, 0.5, 0), spikeMat = lit(0xffffff, 2.2);
+  const rings = Array.from({ length: 3 }, () => ({ busy: false, t: 0, at: V(), hue: 0, done: new Set(), spikes: Array.from({ length: 18 }, () => ({ m: add(new THREE.Mesh(spikeGeo, spikeMat)), a: 0, h: 1, delay: 0, q: new THREE.Quaternion(), hit: false })) }));
+  let ringNext = 0;
+  function ringFire() {
+    if (time < ringNext || !rings.some((r) => !r.busy)) return;
+    ringNext = time + 0.7;
+    const r = rings.find((x) => !x.busy), hue = hexOf('frost');
+    const aimed = target(40).at, down = on.world().raycast(V(aimed.x, aimed.y + 0.3, aimed.z), V(0, -1, 0)), at = down ? down.point : aimed; // the ring lies on the ground under the aim
+    r.busy = true;
+    r.t = 0;
+    r.at.copy(at);
+    r.hue = hue;
+    r.done.clear();
+    spikeMat.color.set(hue).multiplyScalar(2.2);
+    r.spikes.forEach((s, i) => {
+      s.a = (i / 18) * Math.PI * 2 + rand(-0.12, 0.12);
+      s.h = rand(1.0, 1.7);
+      s.delay = rand(0, 0.12);
+      s.hit = false;
+      s.m.visible = false;
+      const out = V(Math.cos(s.a), 0, Math.sin(s.a));
+      s.q.setFromUnitVectors(UP, out.multiplyScalar(0.35).add(UP).normalize());
+    });
+    on.world().chill(at, 3.5);
+    play('metal', { vol: 0.5, rate: 0.6, gap: 0.2 });
+    sweep(900, 2400, 0.35, 0.14, 'sine');
+    loop('float', 0.2, 0.7);
+  }
+  function ringTick(dt) {
+    for (const r of rings) {
+      if (!r.busy) continue;
+      r.t += dt;
+      if (r.t > 1.5) { r.busy = false; r.spikes.forEach((s) => (s.m.visible = false)); continue; }
+      const R = 4.2 * (1 - (1 - Math.min(1, r.t / 0.5)) ** 3), fade = 1 - Math.max(0, Math.min(1, (r.t - 1) / 0.4));
+      for (const s of r.spikes) {
+        const grow = Math.max(0, Math.min(1, (r.t - s.delay) / 0.25));
+        if (grow <= 0 || fade <= 0) { s.m.visible = false; continue; }
+        s.m.visible = true;
+        s.m.position.set(r.at.x + Math.cos(s.a) * R, r.at.y - 0.1, r.at.z + Math.sin(s.a) * R);
+        s.m.scale.set(0.8, s.h * grow * fade, 0.8);
+        s.m.quaternion.copy(s.q);
+        if (!s.hit && grow >= 1) { // a spike that has grown through what stands there breaks it
+          s.hit = true;
+          const tip = s.m.position.clone().addScaledVector(V(0, 1, 0).applyQuaternion(s.q), s.h * 0.5);
+          knock(tip, 0.9, V(Math.cos(s.a), 0.4, Math.sin(s.a)), 3000, 5, r.done, 6);
+          for (let i = 0; i < 2; i++) chip(tip, i ? 0xffffff : r.hue, 0.02, 5, 0.5, 2, 10);
+          play('glass', { vol: 0.3, rate: 1.1, gap: 0.1 });
+        }
+      }
+    }
+  }
+
+  // ---------- staff of fire, fireball: a slow ball of fire that blows up where it lands ----------
+  const fireGeo = new THREE.IcosahedronGeometry(0.16, 1), fireMat = lit(0xffffff, 3);
+  const fireballs = Array.from({ length: 6 }, () => ({ m: add(new THREE.Mesh(fireGeo, fireMat)), busy: false, dir: V(), left: 0, hue: 0 }));
+  let fireNext = 0;
+  function fireFire(from, at) {
+    if (time < fireNext) return;
+    fireNext = time + 0.3;
+    const f = next(fireballs);
+    f.m.position.copy(from);
+    f.dir.copy(at).sub(from).normalize();
+    f.hue = hexOf('drake');
+    f.left = 2.4;
+    fireMat.color.set(f.hue).multiplyScalar(3);
+    f.m.visible = true;
+    play('swing', { vol: 0.5, rate: 0.55, gap: 0.2 });
+    sweep(260, 120, 0.3, 0.2, 'noise');
+    loop('wind', 0.3, 0.6);
+  }
+  function fireBoom(f, at, normal) {
+    f.busy = f.m.visible = false;
+    on.explode(at.clone(), 0.3);
+    on.fx.burst(at.clone(), 2.2, f.hue, 0.4, 2);
+    on.ignite(at.clone().addScaledVector(normal || UP, 0.15), 3);
+    on.scorch(at.clone(), normal || UP, 1.4);
+    knock(at, 1.6, f.dir, 3500, 4, null, 16);
+    on.shake(0.3);
+    play('boom', { vol: 0.55, rate: 0.9, wet: 0.6, gap: 0.1 });
+    rumble(0.5);
+  }
+  function fireFly(f, dt) {
+    const world = on.world(), step = 17 * dt, hit = world.raycast(f.m.position.clone(), f.dir.clone());
+    if (!hit || hit.distance > step) {
+      f.m.position.addScaledVector(f.dir, step);
+      f.m.rotation.x += dt * 9;
+      f.m.rotation.y += dt * 6;
+      sprite(f.m.position, { color: f.hue, size: 0.38, grow: 2, life: 0.25, glow: 3, opacity: 0.7 });
+      if ((f.left -= dt) <= 0) fireBoom(f, f.m.position, null);
+      return;
+    }
+    f.m.position.copy(hit.point);
+    fireBoom(f, hit.point, hit.normal);
+  }
+
+  // ---------- staff of fire, rain: embers fall on the place aimed at while the button is held ----------
+  const rain = { at: V(), left: 0, hue: 0 }, fallers = [];
+  let rainAcc = 0;
+  function rainFire() {
+    const { at } = target(40);
+    rain.at.copy(at);
+    rain.left = 0.25;
+    rain.hue = hexOf('drake');
+    spraying = 0.12;
+    loop('wind', 0.3, 1.1);
+    if (Math.random() < 0.3) sweep(500, 1400, 0.12, 0.08, 'noise');
+  }
+  function ember(center, hue) {
+    const world = on.world(), a = rand(0, 6.3), r = 3.4 * Math.sqrt(Math.random()), x = center.x + Math.cos(a) * r, z = center.z + Math.sin(a) * r;
+    const down = world.raycast(V(x, center.y + 14, z), V(0, -1, 0));
+    const ground = down ? down.point : V(x, center.y, z);
+    const h = rand(4, 7), T = -Math.log(1 - h / 10) / 2.2; // fall time under the puff's drag
+    puff(V(ground.x, ground.y + h, ground.z), V(rand(-0.3, 0.3), -22, rand(-0.3, 0.3)), 0.24, 0.6, T, hue, 0x9a2a04, 3.4, 1);
+    fallers.push({ t: T, at: ground, hue });
+  }
+  function fallTick(dt) {
+    for (let i = fallers.length - 1; i >= 0; i--) {
+      const f = fallers[i];
+      if ((f.t -= dt) > 0) continue;
+      fallers.splice(i, 1);
+      chip(f.at, f.hue, 0.012, 3, 0.35, 5, 8);
+      if (Math.random() < 0.12) on.ignite(f.at.clone(), 1.2);
+      if (Math.random() < 0.3) play('step', { vol: 0.05, rate: 3.2, gap: 0.05 });
+    }
+  }
+
   return {
+    /** Switch the spell of a staff: `index` into MODES[name], wrapping round. */
+    setMode(name, index) {
+      const n = MODES[name].length;
+      picked[name] = ((index % n) + n) % n;
+    },
+    /** The index of the spell in hand for a staff. */
+    mode: (name) => picked[name],
     /** Attack with `name`, gathered to `level` (0..1). */
     fire(name, level) {
       const from = on.muzzle();
@@ -668,10 +1100,11 @@ export function makeRelics(on) {
         on.shake(0.2 + level * 0.5);
         if (level >= 1) { on.punch(7); sweep(120, 30, 0.8, 0.6, 'sine'); }
       } else if (name === 'thunder') hurl(level);
-      else if (name === 'wand') spark();
-      else if (name === 'zap') zapTick();
       else if (name === 'gauntlet') fling(level);
-      else spray(name);
+      else if (name === 'wand') [spark, () => orbFire(from, target(60).at), pulseFire][picked.wand]();
+      else if (name === 'zap') [zapTick, () => ballFire(from, target(60).at), skyFire][picked.zap]();
+      else if (name === 'frost') [() => spray('frost'), spearFire, ringFire][picked.frost]();
+      else if (name === 'drake') [() => spray('drake'), () => fireFire(from, target(60).at), rainFire][picked.drake]();
     },
     /** True while the thrown hammer is not back yet. */
     away: () => !!thrown,
@@ -681,14 +1114,32 @@ export function makeRelics(on) {
       for (const a of arrows) if (a.busy) fly(a, dt);
       for (const c of cuts) if (c.busy) carry(c, dt);
       for (const b of bolts) if (b.busy) dart(b, dt);
+      for (const o of orbs) if (o.busy) orbFly(o, dt);
+      for (const s of spears) if (s.busy) spearFly(s, dt);
+      for (const f of fireballs) if (f.busy) fireFly(f, dt);
+      if (rain.left > 0) { // embers: the rain follows the aim while the button is held
+        rain.left -= dt;
+        rainAcc += dt * 70;
+        while (rainAcc >= 1) { rainAcc--; ember(rain.at, rain.hue); }
+      }
+      fallTick(dt);
+      starTick(dt);
+      floatTick(dt);
+      ringTick(dt);
+      if (liftLeft > 0 && (liftLeft -= dt) <= 0) lift.mesh.visible = false;
+      const ballLines = [];
+      ballTick(dt, ballLines);
+      if (ballLines.length) { ballArc.draw(ballLines); } else ballArc.mesh.visible = false;
+      for (const r of rings) if (r.busy) loop('float', 0.2, 0.7);
       if (thrown) swingBack(dt);
       for (let i = strikes.length - 1; i >= 0; i--) {
         if ((strikes[i].t -= dt) > 0) continue;
-        const { at } = strikes.splice(i, 1)[0];
+        const { at, hue, tnt } = strikes.splice(i, 1)[0];
         const down = on.world().raycast(at.clone().setY(at.y + 12), V(0, -1, 0));
         if (down) at.copy(down.point);
-        lightning(at);
-        on.explode(at.clone(), 0.2);
+        lightning(at, hue);
+        on.explode(at.clone(), tnt ?? 0.2);
+        if (hue) { knock(at, 1.6, V(0, -1, 0), 4000, 4, null, 20); on.shake(0.3); rumble(0.4); play('glass', { vol: 0.4, rate: 0.9, gap: 0.1 }); }
       }
       flash = Math.max(0, flash - dt);
       sky.mesh.visible = flash > 0;
@@ -714,7 +1165,13 @@ export function makeRelics(on) {
     },
     /** Another place: nothing of the old one is left. */
     clear() {
-      for (const x of [...arrows, ...cuts, ...bolts]) x.busy = x.m.visible = false;
+      for (const x of [...arrows, ...cuts, ...bolts, ...orbs, ...spears, ...balls, ...fireballs]) x.busy = x.m.visible = false;
+      for (const r of rings) { r.busy = false; r.spikes.forEach((s) => (s.m.visible = false)); }
+      stars.length = 0;
+      starBand.mesh.visible = ballArc.mesh.visible = lift.mesh.visible = false;
+      aloft.length = 0;
+      fallers.length = 0;
+      rain.left = rainAcc = liftLeft = 0;
       for (const a of arrows) a.trail.mesh.visible = false;
       for (const p of puffs) p.s.visible = false;
       thrown = null;
