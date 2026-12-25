@@ -266,7 +266,34 @@ brickImage.src = 'assets/brick_col.jpg';
 const decals = [];
 let surfaceNormal = null, trauma = 0, freeze = 0;
 
+// ---------- burning propellant ----------
+const FIREBALLS = 3; // per launch vehicle; more would only hide the wreck
+let blasts = [], fires = [], ignited = 0;
+function burn(dt) {
+  for (const b of blasts.splice(0)) {
+    explode(b, 5);
+    for (let i = 0; i < 14; i++) sprite(b, { color: i % 2 ? 0xff6a14 : 0xffb03a, size: rand(1.6, 3), grow: 2.4, life: rand(0.7, 1.5), speed: 6, rise: 4, glow: 2.6, opacity: 0.85 });
+    for (let i = 0; i < 12; i++) sprite(b, { color: 0x24211f, size: rand(2, 3.4), grow: 3, life: rand(3, 5.5), speed: 3.2, rise: 2.6, opacity: 0.6 });
+    fires.push({ at: b.setY(Math.max(0.6, Math.min(b.y, 1.4))), life: 20, due: 0 });
+  }
+  for (const f of fires) {
+    f.life -= dt;
+    if ((f.due -= dt) > 0) continue;
+    f.due = 0.09;
+    const at = f.at.clone().add(new THREE.Vector3(rand(-1.3, 1.3), 0, rand(-1.3, 1.3))), k = Math.min(1, f.life / 6);
+    sprite(at, { color: Math.random() < 0.5 ? 0xff7a1a : 0xffa838, size: rand(0.7, 1.3) * k, grow: 0.6, life: rand(0.5, 0.9), speed: 0.4, rise: 3.2, glow: 2.4, opacity: 0.8 });
+    if (Math.random() < 0.4) sprite(at.setY(at.y + 1.4), { color: 0x2a2725, size: rand(1, 1.6), grow: 3, life: rand(2.5, 4), speed: 0.5, rise: 2.4, opacity: 0.4 * k });
+  }
+  fires = fires.filter((f) => f.life > 0);
+}
+
 const fx = {
+  /** A propellant tank hit the ground. */
+  fuel(at) {
+    if (ignited >= FIREBALLS || blasts.length || fires.some((f) => f.life > 19.4)) return;
+    ignited++;
+    blasts.push(at.clone());
+  },
   collapse() {
     rumble(1);
     play('brick', { vol: 1, rate: 0.5, wet: 1 });
@@ -545,6 +572,21 @@ function updateProjectiles(dt) {
 }
 
 // ---------- level ----------
+const warmGeo = new THREE.BoxGeometry(0.01, 0.01, 0.01).toNonIndexed();
+/** Every variant of these materials the fight can need: pooled shards, plus loose meshes (dented panels, oversized shards). */
+function shaderSamples(list) {
+  const warm = new THREE.Group();
+  for (const m of list) {
+    const shadows = (o) => Object.assign(o, { castShadow: m !== materials.glass, receiveShadow: true, frustumCulled: false });
+    if (m.shardMaterial) {
+      const batch = new THREE.BatchedMesh(1, 36, 0, m.shardMaterial);
+      batch.setColorAt(batch.addInstance(batch.addGeometry(warmGeo)), new THREE.Color(1, 1, 1));
+      warm.add(shadows(batch));
+    }
+    warm.add(shadows(new THREE.Mesh(warmGeo, m.shardMaterial || m.material)), shadows(new THREE.Mesh(warmGeo, m.material)));
+  }
+  return warm;
+}
 let vents = []; // where cold gas boils off
 let world, targetName, physicsReady = false, room = null, city = null, following = false;
 const outside = { sky: null, exposure: 1.15 };
@@ -608,7 +650,8 @@ async function load(name) {
     }
     $('loading').hidden = true;
   }
-  if (name === 'rocket' && !materials.rocketSkin) Object.assign(materials, (await import('./rocketlook.js')).rocketMaterials());
+  const fresh = name === 'rocket' && !materials.rocketSkin && (await import('./rocketlook.js')).rocketMaterials();
+  if (fresh) Object.assign(materials, fresh);
   targetName = name;
   if (world?.held) world.held = null;
   world?.destroy(scene);
@@ -616,6 +659,7 @@ async function load(name) {
   const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
   following = !!model.follow;
   world = new World(scene, model, fx);
+  blasts = []; fires = []; ignited = 0;
   vents = model.vents?.map((p) => new THREE.Vector3(...p)) || [];
   world.fine = world.total > 3000; // a city needs decimals to show progress
   player.spawn(world, model.spawn);
@@ -633,6 +677,13 @@ async function load(name) {
   shadowState = -1;
   for (const b of document.querySelectorAll('[data-target]')) b.setAttribute('aria-pressed', b.dataset.target === name);
   shownScore = -1;
+  if (fresh) { // shaders of the wreck, before the first explosion needs them
+    const warm = shaderSamples(Object.values(fresh));
+    for (const m of new Set(Object.values(fresh).map((d) => d.material))) warm.add(new THREE.Mesh(warmGeo, Object.assign(m.clone(), { side: THREE.DoubleSide })));
+    scene.add(warm);
+    await compileAhead(renderer, scene, camera);
+    scene.remove(warm);
+  }
 }
 
 // ---------- input ----------
@@ -951,6 +1002,7 @@ function frame() {
     for (const at of vents) sprite(at, { color: 0xf4f7fa, size: 0.5, grow: 3.5, life: 2.2, speed: 0.5, rise: -0.5, opacity: 0.22 });
   }
   world.step(dt);
+  burn(dt);
   updateEffects(dt);
   updateViewmodel(dt);
 
@@ -997,18 +1049,7 @@ await load('room');
 if (!world) await load('house'); // the room could not be downloaded
 pick('hammer');
 // compile effect and shard shaders now, otherwise the first explosion stutters
-const warm = new THREE.Group();
-const warmGeo = new THREE.BoxGeometry(0.01, 0.01, 0.01).toNonIndexed();
-for (const m of Object.values(MATERIALS)) {
-  // every variant the fight can need: pooled shards, plus loose meshes (dented panels, oversized shards)
-  const shadows = (o) => Object.assign(o, { castShadow: m !== MATERIALS.glass, receiveShadow: true, frustumCulled: false });
-  if (m.shardMaterial) {
-    const batch = new THREE.BatchedMesh(1, 36, 0, m.shardMaterial);
-    batch.setColorAt(batch.addInstance(batch.addGeometry(warmGeo)), new THREE.Color(1, 1, 1));
-    warm.add(shadows(batch));
-  }
-  warm.add(shadows(new THREE.Mesh(warmGeo, m.shardMaterial || m.material)), shadows(new THREE.Mesh(warmGeo, m.material)));
-}
+const warm = shaderSamples(Object.values(MATERIALS));
 // scans change material the moment they come loose
 for (const m of room?.loose || []) warm.add(Object.assign(new THREE.Mesh(warmGeo, m), { castShadow: true, receiveShadow: true, frustumCulled: false }));
 warm.add(grenadeModel(), ...[holeMat, craterMat, scarMat, sootMat].map((m) => Object.assign(new THREE.Mesh(warmGeo, m), { receiveShadow: true })), new THREE.Mesh(warmGeo, tracerMat), new THREE.Mesh(warmGeo, rocketMat));

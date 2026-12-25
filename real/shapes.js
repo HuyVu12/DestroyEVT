@@ -1,6 +1,7 @@
 // Detailed looks for parts whose physics stays one simple convex solid. A part may carry `look`:
 // lathe: { lathe: [[r, y], ...], from, to, seg, o, skin } a profile turned around y | pipe: { pipe: [[x, y, z], ...], r, seg } | group: { group: [parts] }
 import * as THREE from 'three';
+import { worldPoints } from './models.js';
 
 const CREASE = Math.cos(0.6);
 
@@ -68,3 +69,57 @@ function group({ group: parts }, draw) {
   return made(lists.position, lists.normal, lists.uv);
 }
 export const lookGeometry = (look, draw) => (look.lathe ? lathe(look) : look.pipe ? pipe(look) : group(look, draw));
+
+const rand = (a, b) => a + Math.random() * (b - a);
+/** Cut positions between 0 and 1 for `n` pieces, never equal. */
+const cuts = (n) => [0, ...Array.from({ length: n - 1 }, (_, i) => (i + 1 + rand(-0.25, 0.25)) / n), 1];
+/** Corners that matter for a collider: the farthest point in 26 directions. */
+function corners(points) {
+  const out = new Set();
+  for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+    let best = -Infinity, at = null;
+    for (const p of points) { const d = p[0] * x + p[1] * y + p[2] * z; if (d > best) { best = d; at = p; } }
+    out.add(at);
+  }
+  return [...out];
+}
+const vertices = (geo) => { const a = geo.attributes.position.array, out = []; for (let i = 0; i < a.length; i += 3) out.push([a[i], a[i + 1], a[i + 2]]); return out; };
+
+/**
+ * Break a detailed part where such a thing really breaks: a frame between its bars, a hose across, a shell along its height.
+ * Returns pieces [{ look, geometry, pts, c }] around their own centres `c`, or null when it cannot be divided.
+ */
+export function breakLook(look, want, draw) {
+  let looks;
+  if (look.group) {
+    const items = look.group.map((p) => ({ p, pts: worldPoints(p) })), all = items.flatMap((i) => i.pts);
+    const lo = [0, 1, 2].map((a) => Math.min(...all.map((q) => q[a]))), size = [0, 1, 2].map((a) => Math.max(...all.map((q) => q[a])) - lo[a]), long = size.indexOf(Math.max(...size));
+    // bars longer than half the frame snap in two
+    const parts = look.group.flatMap((p) => {
+      const axis = p.s === 'box' ? p.size.indexOf(Math.max(...p.size)) : 1, l = p.s === 'box' ? p.size[axis] : p.h;
+      if (l < size[long] * 0.5) return [p];
+      const step = new THREE.Vector3().setComponent(axis, l / 4).applyEuler(new THREE.Euler(...p.r));
+      return [-1, 1].map((s) => ({ ...p, p: p.p.map((v, a) => v + step.getComponent(a) * s), ...(p.s === 'box' ? { size: p.size.map((v, a) => (a === axis ? v / 2 : v)) } : { h: l / 2 }) }));
+    });
+    if (parts.length < 2) return null;
+    const at = cuts(want).map((v) => lo[long] + v * size[long]), bins = Array.from({ length: want }, () => []);
+    for (const p of parts) bins[Math.max(0, Math.min(want - 1, at.findIndex((v) => v > p.p[long]) - 1))].push(p);
+    looks = bins.filter((b) => b.length).map((group) => ({ group }));
+  } else if (look.pipe) {
+    const points = new THREE.CatmullRomCurve3(look.pipe.map((p) => new THREE.Vector3(...p))).getPoints(want * 3).map((p) => p.toArray());
+    looks = Array.from({ length: want }, (_, i) => ({ ...look, pipe: points.slice(i * 3, i * 3 + 4) }));
+  } else {
+    const turn = look.to - look.from, whole = turn > 6, around = whole ? Math.max(2, want) : want > 2 ? 2 : 1, up = whole || look.lathe.length !== 4 ? 1 : Math.max(2, Math.round(want / around));
+    const a = cuts(around), h = cuts(up), [p, q, r, s] = look.lathe, mix = (u, v, t) => [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t];
+    looks = [];
+    for (let i = 0; i < around; i++) for (let k = 0; k < up; k++)
+      looks.push({ ...look, from: look.from + turn * a[i], to: look.from + turn * a[i + 1], seg: Math.max(2, Math.ceil(look.seg / around)), ...(up > 1 && { lathe: [mix(p, s, h[k]), mix(q, r, h[k]), mix(q, r, h[k + 1]), mix(p, s, h[k + 1])] }) });
+  }
+  if (looks.length < 2) return null;
+  return looks.map((one) => {
+    const pts = corners(one.group ? one.group.flatMap(worldPoints) : vertices(lookGeometry(one, draw)));
+    const c = [0, 1, 2].map((a) => (Math.min(...pts.map((q) => q[a])) + Math.max(...pts.map((q) => q[a]))) / 2), less = (q) => q.map((v, a) => v - c[a]);
+    const moved = one.group ? { group: one.group.map((p) => ({ ...p, p: less(p.p) })) } : one.pipe ? { ...one, pipe: one.pipe.map(less) } : { ...one, o: less(one.o || [0, 0, 0]) };
+    return { look: moved, geometry: lookGeometry(moved, draw), pts: pts.map(less), c };
+  });
+}

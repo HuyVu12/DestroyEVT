@@ -8,7 +8,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
-import { lookGeometry } from './shapes.js';
+import { lookGeometry, breakLook } from './shapes.js';
 import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
 import { crackEnergy, shardCount, speedOf, penetrate, blast, blastReach, dentDepth } from './physics.js';
 
@@ -343,16 +343,16 @@ export class World {
   }
 
   /** Put shard geometry into a reusable slot of its material's batch. */
-  shardInstance(mat, def, geo, tint) {
+  shardInstance(mat, def, geo, tint, material = def.shardMaterial || def.material) {
     if (geo.attributes.position.count > SLOT_VERTS) return null;
-    let pool = this.pool.get(mat);
+    let pool = this.pool.get(material);
     if (!pool) {
-      const mesh = new THREE.BatchedMesh(SLOTS, SLOTS * SLOT_VERTS, 0, def.shardMaterial || def.material);
+      const mesh = new THREE.BatchedMesh(SLOTS, SLOTS * SLOT_VERTS, 0, material);
       mesh.castShadow = !/glass/i.test(mat);
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
       this.group.add(mesh);
-      this.pool.set(mat, (pool = { mesh, free: [], used: 0 }));
+      this.pool.set(material, (pool = { mesh, free: [], used: 0 }));
     }
     let slot = pool.free.pop();
     if (slot) {
@@ -418,6 +418,7 @@ export class World {
     // energy beyond the cracks throws the shards apart; a tenth of it survives as motion
     const burst = Math.min(7, speedOf(Math.max(0, E - crack) * 0.1, piece.mass));
     if (piece.solid) return this.fractureSolid(piece, at, velocity, burst, want, local);
+    if (piece.part.look) return this.fractureLook(piece, at, velocity, burst, Math.min(4, want));
     for (let a = 0; a < 3; a++) local.setComponent(a, THREE.MathUtils.clamp(local.getComponent(a), piece.lo[a] * 0.7, piece.hi[a] * 0.7));
 
     let solids = [piece.pts];
@@ -483,6 +484,39 @@ export class World {
       made.push(shard);
     }
     if (!made.length) return false;
+    this.dispose(piece);
+    this.fx.debris(at, def, 6);
+    return true;
+  }
+
+  /** Frames, hoses and shells come apart into smaller frames, hoses and shells. */
+  fractureLook(piece, at, velocity, burst, want) {
+    const def = MATERIALS[piece.mat], shards = breakLook(piece.part.look, Math.max(2, want), (p) => partGeometry(p, 1));
+    if (!shards) return false;
+    const pos = new THREE.Vector3().copy(piece.body.translation()), quat = new THREE.Quaternion().copy(piece.body.rotation());
+    const sum = shards.reduce((n, s) => n + span(s.pts), 0), one = new THREE.Vector3(1, 1, 1);
+    let count = 0;
+    for (const { look, geometry, pts, c } of shards) {
+      const offset = v3(c).applyQuaternion(quat);
+      const shard = { part: { ...piece.part, look }, owner: piece.owner, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, mass: (piece.mass * span(pts)) / sum, colliders: [] };
+      if (!this.launch(shard, piece, offset, velocity, burst)) { geometry.dispose(); continue; }
+      const open = look.lathe && !look.closed; // a torn shell shows its inside
+      if (open && !def.both) def.both = Object.assign(def.material.clone(), { side: THREE.DoubleSide });
+      const slot = this.shardInstance(piece.mat, def, geometry, piece.part.tint, open ? def.both : def.material);
+      if (slot) {
+        Object.assign(shard, { slot, batch: slot.pool.mesh, id: slot.instance });
+        shard.batch.setMatrixAt(shard.id, new THREE.Matrix4().compose(shard.pos, quat, one));
+        geometry.dispose();
+      } else {
+        shard.mesh = new THREE.Mesh(geometry, open ? def.both : def.material);
+        shard.mesh.castShadow = shard.mesh.receiveShadow = true;
+        shard.mesh.position.copy(shard.pos);
+        shard.mesh.quaternion.copy(quat);
+        this.group.add(shard.mesh);
+      }
+      count++;
+    }
+    if (!count) return false;
     this.dispose(piece);
     this.fx.debris(at, def, 6);
     return true;
@@ -915,6 +949,7 @@ export class World {
       const def = MATERIALS[piece.mat];
       this.fx.sound(def.sound, piece.pos, false, Math.min(1, impact / 8));
       const E = 0.25 * piece.mass * impact * impact; // half of the lost kinetic energy goes into the piece
+      if (piece.part.fuel && impact > 5) this.fx.fuel?.(piece.pos);
       if (E > 4000 && crushed++ < 3) this.crush(piece, impact);
       if (E > crackEnergy(def.tough, piece.section)) this.queue.push({ piece, at: piece.pos.clone(), velocity: new THREE.Vector3(), E });
       else if (impact > 4) this.fx.dust(piece.pos, def, 1);

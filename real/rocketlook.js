@@ -17,7 +17,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 /** Paint of the whole vehicle: once around is the width, 60 m from the engines up is the height. */
 function livery(g, W, H) {
   const M = H / 60, y = (m) => H - m * M, wide = W / (Math.PI * 2 * 2.2); // pixels per metre, upwards and around
-  g.fillStyle = '#dfe1e2'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#d2d5d7'; g.fillRect(0, 0, W, H);
   // every sheet has its own shade
   for (let k = 0; k < 30; k++) for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '70,80,90' : '255,255,255'},${rand(0, 0.055)})`; g.fillRect((i * W) / 18, y(k * 2 + 2), W / 18 + 1, 2 * M + 1); }
   // frost over the oxygen tanks
@@ -85,7 +85,7 @@ export function rocketMaterials() {
   const small = innerWidth * devicePixelRatio < 1300;
   const relief = canvas(256, 512, sheet, false);
   relief.repeat.set(18, 30);
-  const skin = { ...MATERIALS.white, jitter: 0.012, shardMaterial: std(0xc9ccd0, 0.45, 0.45) };
+  const skin = { ...MATERIALS.white, jitter: 0.012, bond: 2600, burst: 2600, shardMaterial: std(0xc9ccd0, 0.45, 0.45) };
   const weathered = (color, metalness = 0.35) => { const m = surface('metal', 'jpg', { color, metalness }); m.map = null; return m; }; // relief without the rust
   // once along the bell: scorched lip, blue and straw heat tints, clean steel at the throat; fine lines are the cooling tubes
   const heat = canvas(512, 256, (g, W, H) => {
