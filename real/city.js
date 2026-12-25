@@ -436,7 +436,7 @@ async function build(renderer, scene, camera) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
-    if (!MATERIALS[name].material.transparent) add(new THREE.Mesh(coloured, vertexColoured(MATERIALS[name].material))); // welded walls
+    add(new THREE.Mesh(coloured, vertexColoured(MATERIALS[name].material))); // welded walls
     if (MATERIALS[name].shardMaterial) add(new THREE.Mesh(tiny, MATERIALS[name].shardMaterial));
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));

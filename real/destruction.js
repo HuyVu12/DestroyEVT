@@ -207,8 +207,8 @@ export class World {
     const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), color = new THREE.Color();
     for (const [name, list] of byMat) {
       const jitter = MATERIALS[name].jitter || 0.03, tone = (p) => color.set(p.part.tint ?? 0xffffff).multiplyScalar(1 + rand(-jitter, jitter));
-      // a building from the city is welded into one mesh per material; panes of glass stay apart, to be drawn back to front
-      if (owner && !MATERIALS[name].material.transparent) {
+      // a building from the city is welded into one mesh per material, glass too: its panes are faint enough that their order does not show
+      if (owner) {
         const wall = new Wall(MATERIALS[name].material, list.map((p) => geos.get(p.geoKey)));
         list.forEach((p, id) => {
           p.batch = wall;
@@ -227,7 +227,6 @@ export class World {
       const mesh = new THREE.BatchedMesh(list.length, verts, 0, MATERIALS[name].material);
       mesh.castShadow = !/glass/i.test(name);
       mesh.receiveShadow = true;
-      if (owner) { mesh.perObjectFrustumCulled = false; mesh.sortObjects = /glass/i.test(name); } // drawn or skipped as a whole
       const ids = new Map(keys.map((k) => [k, mesh.addGeometry(geos.get(k))]));
       for (const p of list) {
         p.batch = mesh;

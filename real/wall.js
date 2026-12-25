@@ -24,6 +24,8 @@ export class Wall {
     shapes.forEach((g, i) => geometry.attributes.uv.array.set(g.attributes.uv.array, this.from[i] * 2));
     this.geometry = geometry;
     this.mesh = new THREE.Mesh(geometry, vertexColoured(material));
+    this.left = shapes.length; // parts not yet taken away: none left, nothing to draw
+    this.gone = new Set();
   }
 
   /** Call once every part is in its place. */
@@ -65,7 +67,9 @@ export class Wall {
 
   /** Only ever used to take a part away for good: its triangles close up to nothing. */
   setVisibleAt(id, on) {
-    if (on) return;
+    if (on || this.gone.has(id)) return;
+    this.gone.add(id);
+    if (--this.left === 0) this.mesh.visible = false;
     const a = this.geometry.attributes.position;
     a.array.fill(0, this.from[id] * 3, this.from[id + 1] * 3);
     this.touch(a, id);
