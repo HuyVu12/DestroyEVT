@@ -26,6 +26,9 @@ export const ITEMS = {
   frost: ['Trượng băng', 'Giữ để phun băng giòn'],
   drake: ['Trượng rồng', 'Giữ để khè lửa'],
   gauntlet: ['Găng trọng lực', 'Giữ để hút, thả để ném'],
+  sniper: ['Súng bắn tỉa', 'Một viên nặng xuyên cả hàng, kéo chốt'],
+  flamer: ['Súng phun lửa', 'Giữ để phun lửa, đốt và thiêu xuyên'],
+  railgun: ['Pháo điện từ', 'Giữ để nạp 3 mức, tia xuyên hàng và nổ'],
 };
 const ROOM = { weapons: 9, spells: SPELLS.length }; // every spell may come along: the wheel holds them all
 const ALL = { weapons: Object.keys(ITEMS), spells: SPELLS.map((s) => s.id) };

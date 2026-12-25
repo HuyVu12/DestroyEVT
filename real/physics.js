@@ -8,6 +8,8 @@ export const ARMS = {
   shotgun: { m: 0.0035, v: 400, d: 0.0084 }, // one of nine 00 buckshot pellets
   bazooka: { tnt: 3 }, // RPG-7 with a thermobaric TBG-7V warhead
   grenade: { tnt: 0.24 }, // M67
+  sniper: { m: 0.0162, v: 880, d: 0.00859 }, // .338 Lapua Magnum, 16.2 g
+  railgun: { m: 0.05, d: 0.02 }, // slug of a rail gun; its speed comes from the charge
   minigun: { m: 0.0095, v: 850, d: 0.00762 }, // 7.62x51 mm
   launcher: { tnt: 0.09 }, // 40 mm high explosive
   charge: { tnt: 0.76 }, // one block of C4, 0.57 kg

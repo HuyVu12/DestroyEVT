@@ -12,6 +12,7 @@ import { makeWheel } from './wheel.js';
 import { loadWeapons, grenadeModel, chargeModel, clock as clockFace, maulModel } from './weapons.js';
 import { makeRelics, RELICS, MODES } from './relics.js';
 import { emblem } from './arsenal.js';
+import { makeGuns2, GUNS2 } from './guns2.js';
 import { createMagic, SPELLS, Band } from './magic.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
@@ -337,7 +338,7 @@ const magic = createMagic({
   },
   punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)), // and jumps back
 });
-const relics = makeRelics({
+const relicsOn = {
   scene, soft, sprite, chip, explode, glow,
   world: () => world,
   fx: magic.fx,
@@ -348,7 +349,17 @@ const relics = makeRelics({
   scorch(at, normal, size = 1) { fx.mark(scarGeo, sootMat, at, normal, null, size); },
   shake: (n) => (trauma = Math.max(trauma, n)),
   punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)),
-});
+};
+const relics = makeRelics(relicsOn);
+/** A point of the held model, where the screen shows it. */
+function spotWorld(local) {
+  const view = views[weapon];
+  view.group.updateMatrixWorld();
+  const p = view.group.localToWorld(local.clone()).project(viewCamera);
+  const q = new THREE.Vector3(p.x, p.y, 0.5).unproject(camera);
+  return camera.position.clone().add(q.sub(camera.position).normalize().multiplyScalar(1.6));
+}
+const guns2 = makeGuns2({ ...relicsOn, spot: spotWorld });
 
 // ---------- burning propellant ----------
 const FIREBALLS = 3; // per launch vehicle; more would only hide the wreck
@@ -472,6 +483,9 @@ const WEAPONS = {
   frost: { every: 0.07, pose: [0.31, -0.33, -0.56], auto: true },
   drake: { every: 0.07, pose: [0.31, -0.33, -0.56], auto: true },
   gauntlet: { every: 0.6, pose: [0.2, -0.2, -0.52], charge: 1.3 },
+  sniper: { every: 1.0, pose: [0.2, -0.2, -0.6], kick: 0.1, pitch: 0.05 }, // one round; the bolt cycles for the rest of `every`
+  flamer: { every: 0.05, pose: [0.23, -0.16, -0.46], auto: true, kick: 0.006 },
+  railgun: { every: 0.5, pose: [0.22, -0.2, -0.56], kick: 0.08, pitch: 0.05, charge: 1.4 },
 };
 const views = {};
 for (const [name, view] of Object.entries(await loadWeapons())) {
@@ -579,6 +593,11 @@ function fire(level = 0) {
   if (RELICS.includes(weapon)) {
     relics.fire(weapon, level);
     if (level >= 1) { flare = calm ? 0 : Math.max(flare, 0.2); kick.pitch += 0.025; rumble(0.6); }
+    return;
+  }
+  if (GUNS2.includes(weapon)) {
+    guns2.fire(weapon, level);
+    kick.pitch += w.pitch || 0;
     return;
   }
   if (w.ammo) {
@@ -972,6 +991,7 @@ async function load(name) {
   decals.splice(0).forEach((x) => scene.remove(x.d));
   magic.clear();
   relics.clear();
+  guns2.clear();
   unwind();
   for (const p of sprites) p.s.visible = false; // smoke of the old place
   chips.length = 0;
@@ -1411,6 +1431,7 @@ function frame(real) {
   magic.update(dt);
   if (targetName === 'city' && city) city.update(dt, world, camera.position);
   relics.update(dt, weapon, held > 0.18 && w.charge ? levelOf(w) : 0);
+  guns2.update(dt, weapon);
   mixLoops();
   if (vents.length && (nextPuff -= dt) <= 0) {
     nextPuff = 0.16;
