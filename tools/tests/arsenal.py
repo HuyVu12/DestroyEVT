@@ -20,7 +20,7 @@ with sync_playwright() as p:
     pg.set_default_timeout(300000)
     pg.goto(url, wait_until="commit"); pg.wait_for_function("window.game")
     pg.evaluate("game.renderer.setAnimationLoop(null); game.composer.render = () => {}")
-    jobs = [(w, None, s) for w, s in WEAPONS] + [("book", i, 6) for i in range(pg.evaluate("document.querySelectorAll('[data-spell]').length"))]
+    jobs = [(w, None, s) for w, s in WEAPONS] + [("book", i, 6) for i in range(pg.evaluate("document.querySelectorAll('#store-spells .card').length"))]
     weak = []
     for j in jobs if half is None else jobs[half::2]:
         broken, loose = pg.evaluate(RUN, list(j))

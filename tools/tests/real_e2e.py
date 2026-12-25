@@ -43,7 +43,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(2500)
     broken = "window.game.world.broken"
     def go(target):
-        """Give the mouse back, choose a level in the menu, take the mouse again with a hammer that reaches nothing from there."""
+        """Give the mouse back, which opens the menu, choose a level in the menu, take the mouse again with a hammer that reaches nothing from there."""
         pg.evaluate("document.exitPointerLock()")
         pg.wait_for_function("!document.body.classList.contains('playing')")
         pg.evaluate("window.before = game.world")
@@ -66,7 +66,7 @@ with sync_playwright() as p:
         pg.screenshot(path=f"{out}/r-{t}-hammer.png")
         pg.wait_for_timeout(1200)
         h = pg.evaluate(broken)
-        pg.keyboard.press("5")
+        pg.evaluate("game.pick('bazooka')")
         pg.wait_for_timeout(500)
         pg.mouse.click(600, 420)
         pg.wait_for_timeout(750)
@@ -74,9 +74,9 @@ with sync_playwright() as p:
         pg.wait_for_timeout(2500)
         pg.screenshot(path=f"{out}/r-{t}-after.png")
         print(t, "idle", assert_idle, "hammer", h, "bazooka", pg.evaluate(broken), "of", pg.evaluate("window.game.world.total"))
-    for key, name in zip("2346", ["pistol", "rifle", "shotgun", "grenade"]):
+    for name in ["pistol", "rifle", "shotgun", "grenade"]:
         go("house")
-        pg.keyboard.press(key)
+        pg.evaluate("n => game.pick(n)", name)
         pg.mouse.move(560, 420)
         pg.wait_for_timeout(700)
         pg.mouse.down()

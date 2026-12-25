@@ -6,77 +6,186 @@
 <title>Đập Cho Đã - bản thực tế</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💥</text></svg>">
 <style>
+  :root { --ink: #f4f1ea; --dim: #a9a79f; --amber: #ffb238; --edge: rgb(255 255 255 / .13); --low: max(14px, env(safe-area-inset-bottom)); }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; overflow: hidden; background: #171a20; font: 600 14px/1.3 system-ui, sans-serif; color: #fff; user-select: none; }
+  html, body { height: 100%; overflow: hidden; background: #14171b; font: 500 14px/1.35 system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; touch-action: none; cursor: crosshair; }
-  .bar { position: fixed; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 5px; width: max-content; max-width: calc(100vw - 16px); background: rgb(12 14 18 / .66); border: 1px solid rgb(255 255 255 / .12); border-radius: 12px; backdrop-filter: blur(10px); }
-  #targets { top: max(10px, env(safe-area-inset-top)); }
-  #weapons { bottom: max(10px, env(safe-area-inset-bottom)); }
-  button, .bar a { font: inherit; color: inherit; text-decoration: none; background: transparent; border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
-  button:hover, .bar a:hover { background: rgb(255 255 255 / .12); }
-  button:focus-visible, .bar a:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
-  button[aria-pressed="true"] { background: rgb(255 255 255 / .2); border-color: #ffb45c; color: #ffd9a8; }
-  #weapons button { display: grid; justify-items: center; gap: 1px; min-width: 70px; padding: 7px 8px; font-size: 13px; }
-  #spells { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 66px); }
-  #spells button { padding: 6px 10px; font-size: 12px; }
-  #spells button::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 8px var(--tone); }
-  #spells button[aria-pressed="true"] { border-color: var(--tone); color: #fff; }
-  .casting #help { bottom: 134px; }
-  #weapons small { font-size: 10px; opacity: .55; }
-  #hud { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); width: 220px; text-align: center; text-shadow: 0 1px 3px #000c; pointer-events: none; }
-  #meter { height: 6px; margin-top: 5px; background: rgb(0 0 0 / .45); border-radius: 3px; overflow: hidden; }
-  #fill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd23f, #ff4d2e); }
-  #help { position: fixed; bottom: 86px; width: 100%; padding: 0 12px; text-align: center; font-weight: 500; font-size: 12px; opacity: .85; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  button, select { font: inherit; color: inherit; }
+  button { background: none; border: 0; cursor: pointer; }
+  button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  kbd, .key { font: 700 11px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  kbd { display: inline-block; min-width: 22px; padding: 5px 6px; text-align: center; background: rgb(255 255 255 / .1); border-radius: 4px; }
+  svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .touch, .pad { display: none; }
+
+  /* ---------- over the game ---------- */
   #cross { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transform: translate(50vw, 50vh); }
   #cross::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid rgb(255 255 255 / .9); border-radius: 50%; box-shadow: 0 0 4px #000; }
   #cross::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff5a36; border-radius: 50%; }
-  [hidden] { display: none !important; }
-  #loading { position: fixed; inset: 0; background: #171a20; display: grid; place-items: center; font-size: 18px; }
-  /* while playing only the crosshair and a faint weapon bar stay */
-  .bar, #hud, #help, #settings { transition: opacity .25s; }
-  .playing #targets, .playing #help, .playing #settings { opacity: 0; pointer-events: none; }
-  .playing #weapons, .playing #spells, .playing #hud { opacity: .45; pointer-events: none; }
   .playing #cross::before { opacity: 0; }
-  #hint { position: fixed; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font-weight: 500; font-size: 13px; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
-  #hint kbd { font: 700 12px system-ui; border: 1px solid #fffa; border-radius: 4px; padding: 1px 6px; margin-right: 6px; }
-  #settings { position: fixed; right: 12px; top: 74px; padding: 10px 12px; display: grid; gap: 8px; background: rgb(12 14 18 / .66); border: 1px solid rgb(255 255 255 / .12); border-radius: 12px; font-weight: 500; font-size: 12px; }
-  #settings label { display: grid; gap: 3px; }
-  #settings input, #settings select { width: 150px; accent-color: #ffb45c; }
-  #settings select { font: inherit; color: inherit; background: #1b1e25; border: 1px solid rgb(255 255 255 / .2); border-radius: 7px; padding: 5px 6px; }
-  .touch, .pad { display: none; }
-  .pad { position: fixed; touch-action: none; border: 1px solid rgb(255 255 255 / .35); background: rgb(12 14 18 / .4); border-radius: 50%; }
-  #stick { left: 14px; bottom: 96px; width: 116px; height: 116px; }
-  #knob { position: absolute; left: 33px; top: 33px; width: 48px; height: 48px; border-radius: 50%; background: rgb(255 255 255 / .7); }
-  button.pad { font-size: 13px; padding: 0; }
-  #fire { right: 16px; bottom: 104px; width: 80px; height: 80px; }
-  #use { right: 108px; bottom: 150px; width: 56px; height: 56px; }
-  #jump { right: 24px; bottom: 198px; width: 60px; height: 60px; }
-  @media (pointer: coarse) { .touch { display: inline; } .pad { display: block; } .mouse, #settings label:not(:first-child), #hint { display: none; } }
-  @media (max-width: 1100px) {
-    #weapons { width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
-    #weapons button { flex: 1 0 max-content; }
+  #hud { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; width: 168px; margin-left: -84px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000c; pointer-events: none; }
+  #meter { height: 4px; margin-top: 6px; background: rgb(0 0 0 / .45); border-radius: 2px; overflow: hidden; }
+  #fill { height: 100%; width: 0; background: var(--amber); }
+  #open-menu { position: fixed; left: max(14px, env(safe-area-inset-left)); top: max(14px, env(safe-area-inset-top)); display: grid; place-items: center; width: 44px; height: 44px; background: rgb(20 23 27 / .6); border-radius: 8px; transition: opacity .2s; }
+  #open-menu:hover { background: rgb(20 23 27 / .85); }
+  .playing #open-menu, .playing #tip { opacity: 0; pointer-events: none; }
+  #tip, #hint { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; white-space: nowrap; text-shadow: 0 1px 4px #000; pointer-events: none; }
+  #tip { top: calc(50% + 60px); padding: 9px 14px; background: rgb(20 23 27 / .7); border-radius: 8px; text-shadow: none; transition: opacity .2s; }
+  #tip kbd + kbd, #tip span + kbd { margin-left: 8px; }
+  #hint { top: calc(50% + 30px); }
+
+  #belt { position: fixed; bottom: var(--low); left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+  #held { font-size: 15px; font-weight: 700; text-shadow: 0 1px 5px #000, 0 0 2px #000; opacity: 0; transition: opacity .35s; }
+  #held.shown { opacity: 1; transition-duration: .08s; }
+  .row { display: flex; gap: 6px; }
+  .place { position: relative; display: grid; place-items: center; flex: none; width: 92px; height: 56px; background: rgb(46 50 56 / .62); border-radius: 7px; pointer-events: auto; transition: background .12s, transform .12s; }
+  .place img { width: 100%; height: 100%; object-fit: contain; padding: 7px 8px 5px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
+  .place .key { position: absolute; left: 6px; top: 6px; color: rgb(255 255 255 / .75); text-shadow: 0 1px 2px #000; }
+  .place:hover { background: rgb(74 79 87 / .78); }
+  #belt .place[aria-pressed="true"] { background: rgb(116 121 129 / .82); transform: translateY(-4px); box-shadow: inset 0 -3px var(--amber); }
+  #belt .place[aria-pressed="true"] .key { color: #fff; }
+  .place.spells { width: 44px; height: 44px; border-radius: 50%; background: rgb(20 18 26 / .68); }
+  .place.spells img { padding: 8px; filter: none; }
+  #belt .place.spells[aria-pressed="true"] { background: rgb(20 18 26 / .85); box-shadow: 0 0 0 2px var(--tone), 0 0 14px color-mix(in srgb, var(--tone) 60%, transparent); }
+  #open-bag { display: grid; place-items: center; align-content: center; gap: 3px; width: 56px; background: rgb(20 23 27 / .6); }
+  #open-bag .key { position: static; }
+  .playing #belt .place { pointer-events: none; }
+
+  /* ---------- bag and menu ---------- */
+  body:has(dialog[open]) > :not(canvas, dialog) { visibility: hidden; }
+  dialog { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 28px max(28px, calc(50vw - 540px)) 24px; overflow-y: auto; border: 0; color: inherit; background: rgb(17 20 24 / .93); }
+  dialog::backdrop { background: none; }
+  dialog[open] { animation: rise .16s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  dialog header { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+  dialog h1 { font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+  dialog h2 { font-size: 15px; font-weight: 700; margin-bottom: 9px; }
+  dialog h2 small { font-size: 13px; font-weight: 500; color: var(--dim); margin-left: 6px; }
+  .push { margin-left: auto; }
+  .main, .side { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 7px; font-weight: 700; white-space: nowrap; text-decoration: none; color: inherit; }
+  .main { background: var(--amber); color: #1d1403; }
+  .main:hover { background: #ffc261; }
+  .side { background: rgb(255 255 255 / .09); }
+  .side:hover { background: rgb(255 255 255 / .17); }
+
+  .cols { display: grid; grid-template-columns: 1fr 292px; gap: 28px; }
+  .cards { display: grid; gap: 8px; }
+  #store-weapons { grid-template-columns: repeat(4, 1fr); }
+  #store-spells { grid-template-columns: repeat(2, 1fr); }
+  .card { position: relative; display: grid; justify-items: start; align-content: end; padding: 8px 11px 10px; text-align: left; background: #262a30; border-radius: 8px; transition: background .12s; }
+  .card:hover { background: #333840; }
+  .card img { justify-self: center; width: 100%; height: 72px; object-fit: contain; margin-bottom: 7px; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .4)); }
+  .card b { font-size: 14px; }
+  .card small { font-size: 12px; color: var(--dim); }
+  .card[aria-pressed="true"] { background: #3a3e45; box-shadow: inset 0 0 0 2px var(--amber); }
+  .card.spells { justify-items: center; background: #1c1b23; padding: 10px 6px 11px; }
+  .card.spells img { height: 60px; margin-bottom: 5px; }
+  .card.spells[aria-pressed="true"] { background: color-mix(in srgb, var(--tone) 13%, #1c1b23); box-shadow: inset 0 0 0 2px var(--tone); }
+  .tick:not(:empty) { position: absolute; right: 8px; top: 8px; min-width: 21px; padding: 5px 0; text-align: center; font: 800 11px/1 system-ui, sans-serif; color: #1d1403; background: var(--amber); border-radius: 5px; }
+  .card.spells .tick:not(:empty) { background: var(--tone); }
+  #spell-side.idle .cards, #packed-spells.idle { opacity: .45; }
+  #spell-side:not(.idle) .note { visibility: hidden; }
+  .note { margin-top: 9px; font-size: 13px; color: var(--dim); }
+  #packed { position: sticky; bottom: -24px; display: flex; align-items: center; justify-content: center; gap: 12px 26px; margin-top: 18px; padding: 12px 0 16px; background: linear-gradient(transparent, #14171b 16px); }
+  #packed p { width: 250px; min-height: 38px; display: flex; align-items: center; font-size: 13px; color: var(--dim); }
+  #packed .place { background: #2c3037; }
+  #packed .place.spells { background: #211f2a; }
+  #packed .place:not(:has(img)) { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
+  #packed .place[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+
+  #places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  #places button { position: relative; aspect-ratio: 16 / 10; border-radius: 9px; overflow: hidden; background: #262a30; text-align: left; }
+  #places img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .25s; }
+  #places button:hover img { transform: scale(1.04); }
+  #places span { position: absolute; inset: auto 0 0; padding: 26px 13px 10px; font-size: 16px; font-weight: 700; background: linear-gradient(transparent, rgb(0 0 0 / .72)); }
+  #places button[aria-pressed="true"]::after { content: "Đang chơi"; position: absolute; right: 8px; top: 8px; padding: 4px 8px; font-size: 12px; font-weight: 700; color: #1d1403; background: var(--amber); border-radius: 5px; }
+  #settings { display: grid; gap: 15px; }
+  #settings label, #mute { display: grid; grid-template-columns: 1fr 140px; align-items: center; min-height: 28px; text-align: left; }
+  #settings input { width: 100%; accent-color: var(--amber); }
+  #settings select { width: 100%; height: 38px; padding: 0 8px; background: #262a30; border: 0; border-radius: 7px; }
+  #mute i { justify-self: end; position: relative; width: 44px; height: 24px; background: #3a3e45; border-radius: 12px; transition: background .12s; }
+  #mute i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: transform .12s; }
+  #mute[aria-checked="true"] i { background: var(--amber); }
+  #mute[aria-checked="true"] i::after { transform: translateX(20px); }
+  #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px 20px; margin-top: 24px; font-size: 13px; color: var(--dim); }
+  #keys span { display: flex; align-items: center; gap: 8px; }
+  #keys kbd { color: var(--ink); }
+  #menu footer { display: flex; gap: 10px; margin-top: 24px; }
+
+  [hidden] { display: none !important; }
+  #loading { position: fixed; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #14171b; }
+  #loading b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+  #loading i { width: 220px; height: 4px; overflow: hidden; background: #2c3037; border-radius: 2px; }
+  #loading i::after { content: ""; display: block; width: 40%; height: 100%; background: var(--amber); animation: slide 1.3s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  #status { color: var(--dim); }
+
+  /* ---------- touch ---------- */
+  .pad { position: fixed; touch-action: none; background: rgb(20 23 27 / .5); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); border-radius: 50%; }
+  #stick { left: max(14px, env(safe-area-inset-left)); bottom: calc(var(--low) + 82px); width: 116px; height: 116px; }
+  #knob { position: absolute; left: 33px; top: 33px; width: 50px; height: 50px; border-radius: 50%; background: rgb(255 255 255 / .75); }
+  button.pad { font-size: 13px; font-weight: 700; }
+  #fire { right: max(16px, env(safe-area-inset-right)); bottom: calc(var(--low) + 88px); width: 80px; height: 80px; }
+  #use { right: 108px; bottom: calc(var(--low) + 134px); width: 56px; height: 56px; }
+  #jump { right: max(26px, env(safe-area-inset-right)); bottom: calc(var(--low) + 180px); width: 60px; height: 60px; }
+  @media (pointer: coarse) {
+    .touch { display: inline; } .pad { display: block; } .mouse, .place .key { display: none !important; }
+    #open-bag { display: grid; }
   }
-  @media (max-width: 640px), (max-height: 480px) {
-    button, .bar a { padding: 6px 7px; font-size: 12px; }
-    #weapons button { min-width: 0; padding: 6px 7px; font-size: 11px; }
-    #spells { overflow-x: auto; scrollbar-width: none; }
-    #weapons, #spells { padding-right: 34px; mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); } /* fades out: there is more */
-    #spells { bottom: 58px; }
-    .casting #help { display: none; }
-    #weapons small { display: none; }
-    #help { bottom: 66px; }
-    #stick { bottom: 104px; }
-    #fire { bottom: 108px; }
-    #settings { top: 58px; right: 8px; padding: 5px 8px; }
-    #settings label:first-child { grid-auto-flow: column; align-items: center; gap: 8px; }
-    #settings select { width: 96px; }
-    #hud { top: 62px; }
+
+  /* ---------- small windows ---------- */
+  @media (max-width: 900px) {
+    dialog { padding: 18px 16px 20px; }
+    .cols { grid-template-columns: 1fr; gap: 20px; }
+    #store-spells { grid-template-columns: repeat(4, 1fr); }
+    #packed { bottom: -20px; }
+    #keys { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 640px) {
-    #targets { flex-wrap: wrap; justify-content: center; width: calc(100vw - 16px); }
-    #hud, #settings { top: 98px; }
-    #hud { left: 16px; transform: none; width: calc(100vw - 210px); }
+    :root { --low: max(10px, env(safe-area-inset-bottom)); }
+    .place { width: calc((100vw - 16px - 5 * 5px) / 6); max-width: 92px; height: 50px; }
+    .place img { padding: 5px 4px; }
+    .row { gap: 5px; }
+    #open-bag { width: calc((100vw - 16px - 5 * 5px) / 6); max-width: 56px; }
+    dialog h1 { font-size: 24px; }
+    #store-weapons { grid-template-columns: repeat(3, 1fr); }
+    .card { padding: 6px 8px 8px; }
+    .card img { height: 50px; }
+    .card b { font-size: 13px; }
+    .card small { display: none; }
+    .card.spells b { font-size: 12px; text-align: center; }
+    .card.spells img { height: 44px; }
+    #packed { flex-wrap: wrap; gap: 8px; padding-top: 22px; }
+    #packed p { order: -1; width: 100%; min-height: 0; justify-content: center; text-align: center; }
+    #packed-spells { display: none; }
+    #packed .place.weapons { width: calc((100vw - 32px - 4 * 5px) / 5); }
+    #places { grid-template-columns: repeat(2, 1fr); }
+    #menu footer { flex-wrap: wrap; }
   }
+  @media (max-height: 480px) {
+    :root { --low: max(8px, env(safe-area-inset-bottom)); }
+    .place { width: 64px; height: 44px; }
+    .place img { padding: 5px; }
+    #open-bag { width: 44px; }
+    #stick { bottom: 20px; } #fire { bottom: 20px; } #jump { bottom: 112px; } #use { bottom: 66px; }
+    #tip { top: calc(50% + 30px); }
+    dialog header { margin-bottom: 12px; }
+    #packed .row { display: none; }
+    #packed { padding: 20px 0 8px; }
+    #packed p { width: 100%; min-height: 0; justify-content: center; }
+  }
+  @media (min-width: 901px) and (min-height: 481px) { #packed { position: static; background: none; } }
+  @media (max-height: 760px) and (min-width: 901px) {
+    dialog { padding-top: 18px; }
+    dialog header { margin-bottom: 12px; }
+    .card img { height: 58px; margin-bottom: 4px; }
+    .card.spells img { height: 50px; }
+    #packed { margin-top: 8px; }
+    #keys { margin-top: 18px; }
+    #menu footer { margin-top: 18px; }
+    #places button { aspect-ratio: 16 / 9; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; } dialog[open] { animation: none; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -87,38 +196,56 @@
 </script>
 </head>
 <body>
-<div id="loading" role="status">Đang tải căn phòng...</div>
-<nav class="bar" id="targets" aria-label="Chọn mục tiêu">
-  <button data-target="room">Căn phòng</button>
-  <button data-target="city">Thành phố</button>
-  <button data-target="computer">Máy tính</button>
-  <button data-target="house">Nhà</button>
-  <button data-target="car">Xe hơi</button>
-  <button data-target="rocket">Tên lửa</button>
-  <button id="reset" title="Dựng lại (R)">Dựng lại</button>
-  <button id="mute" title="Âm thanh (M)" aria-label="Bật hoặc tắt âm thanh">🔊</button>
-  <a href="../voxel/">Bản khối vuông</a>
-</nav>
-<div id="hud"><div id="score" aria-live="polite">Đã phá 0%</div><div id="meter"><div id="fill"></div></div></div>
-<div id="help"><span class="mouse">Bấm vào cảnh để chơi · WASD: đi · Shift: chạy · C: ngồi · Space: nhảy · Chuột phải: ngắm · E: cầm đồ, bấm chuột để ném · Q: vũ khí trước · Sách phép: F hoặc chuột phải để đổi phép · Esc: nhả chuột</span><span class="touch">Kéo: nhìn quanh · Chạm: đánh</span></div>
-<nav class="bar" id="spells" aria-label="Chọn phép" hidden></nav>
-<nav class="bar" id="weapons" aria-label="Chọn vũ khí">
-  <button data-weapon="hammer"><small>1</small>Búa tạ</button>
-  <button data-weapon="pistol"><small>2</small>Súng lục</button>
-  <button data-weapon="rifle"><small>3</small>Súng AK</button>
-  <button data-weapon="shotgun"><small>4</small>Shotgun</button>
-  <button data-weapon="bazooka"><small>5</small>Bazooka</button>
-  <button data-weapon="grenade"><small>6</small>Lựu đạn</button>
-  <button data-weapon="book"><small>7</small>Sách phép</button>
-  <button data-weapon="minigun"><small>8</small>Súng 6 nòng</button>
-  <button data-weapon="launcher"><small>9</small>Phóng lựu</button>
-  <button data-weapon="laser"><small>0</small>Súng laser</button>
-  <button data-weapon="charge"><small>-</small>Mìn hẹn giờ</button>
-  <button data-weapon="chainsaw"><small>=</small>Cưa máy</button>
-</nav>
+<div id="loading"><b>Đập Cho Đã</b><i></i><span id="status" role="status">Đang tải căn phòng...</span></div>
 <div id="cross" aria-hidden="true"></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
-<div id="settings"><label>Đồ họa<select id="quality"><option value="auto">Tự động</option><option value="low">Thấp - máy yếu</option><option value="mid">Vừa</option><option value="high">Cao - máy mạnh</option></select></label><label>Độ nhạy chuột<input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label><label>Rung màn hình<input id="shake" type="range" min="0" max="1" step="0.1"></label></div>
+<div id="hud" hidden><div id="score" aria-live="polite"></div><div id="meter"><div id="fill"></div></div></div>
+<button id="open-menu" data-open="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<div id="tip" class="mouse"><span>Bấm vào cảnh để chơi</span><kbd>B</kbd><span>Kho đồ</span></div>
+
+<div id="belt">
+  <div id="held" aria-live="polite"></div>
+  <div class="row" id="spells" aria-label="Phép mang theo" role="group" hidden></div>
+  <div class="row" id="weapons" aria-label="Đồ mang theo" role="group">
+    <button id="open-bag" class="place" data-open="bag" aria-label="Kho đồ"><svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM9 4.8V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v.8M6 14h12M12 14v3"/></svg><span class="key">Tab</span></button>
+  </div>
+</div>
+
+<dialog id="bag" aria-labelledby="bag-title">
+  <header><h1 id="bag-title">Kho đồ</h1><button class="main push" data-close>Xong<kbd class="mouse">Tab</kbd></button></header>
+  <div class="cols">
+    <section><h2>Vũ khí<small>mang tối đa 5</small></h2><div class="cards" id="store-weapons"></div></section>
+    <section id="spell-side"><h2>Phép<small>mang tối đa 4</small></h2><div class="cards" id="store-spells"></div><p class="note">Mang theo Sách phép thì mới dùng được phép.</p></section>
+  </div>
+  <div id="packed"><p id="bag-note" role="status">Bấm để mang theo hoặc cất lại. Hết chỗ thì món mới thay món đang cầm.</p><div class="row" id="packed-weapons"></div><div class="row" id="packed-spells"></div></div>
+</dialog>
+
+<dialog id="menu" aria-labelledby="menu-title">
+  <header><h1 id="menu-title">Đập Cho Đã</h1><button class="side push" id="reset">Dựng lại<kbd class="mouse">R</kbd></button><button class="main" data-close>Chơi tiếp</button></header>
+  <div class="cols">
+    <section><h2>Chọn nơi để phá</h2><div id="places">
+      <button data-target="room"><img src="assets/ui/place-room.webp" alt="" loading="lazy"><span>Căn phòng</span></button>
+      <button data-target="city"><img src="assets/ui/place-city.webp" alt="" loading="lazy"><span>Thành phố</span></button>
+      <button data-target="house"><img src="assets/ui/place-house.webp" alt="" loading="lazy"><span>Nhà</span></button>
+      <button data-target="car"><img src="assets/ui/place-car.webp" alt="" loading="lazy"><span>Xe hơi</span></button>
+      <button data-target="rocket"><img src="assets/ui/place-rocket.webp" alt="" loading="lazy"><span>Tên lửa</span></button>
+      <button data-target="computer"><img src="assets/ui/place-computer.webp" alt="" loading="lazy"><span>Máy tính</span></button>
+    </div></section>
+    <section><h2>Cài đặt</h2><div id="settings">
+      <label>Đồ họa<select id="quality"><option value="auto">Tự động</option><option value="low">Thấp</option><option value="mid">Vừa</option><option value="high">Cao</option></select></label>
+      <button id="mute" role="switch" aria-checked="true">Âm thanh<i></i></button>
+      <label class="mouse">Độ nhạy chuột<input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label>
+      <label>Rung màn hình<input id="shake" type="range" min="0" max="1" step="0.1"></label>
+    </div></section>
+  </div>
+  <div id="keys" class="mouse">
+    <span><kbd>W A S D</kbd>Đi</span><span><kbd>Shift</kbd>Chạy</span><span><kbd>Space</kbd>Nhảy</span><span><kbd>C</kbd>Ngồi</span>
+    <span><kbd>1 - 5</kbd>Đổi đồ</span><span><kbd>Q</kbd>Món vừa dùng</span><span><kbd>Tab</kbd>Kho đồ</span><span><kbd>E</kbd>Cầm vật, bấm chuột để ném</span>
+    <span><kbd>Chuột phải</kbd>Ngắm, hoặc đổi phép</span><span><kbd>F</kbd>Đổi phép</span><span><kbd>R</kbd>Dựng lại</span><span><kbd>M</kbd>Âm thanh</span>
+  </div>
+  <footer><button class="side" data-open="bag">Kho đồ</button><a class="side" href="../voxel/">Bản khối vuông</a></footer>
+</dialog>
+
 <button class="pad" id="use" hidden>Cầm</button>
 <div class="pad" id="stick" aria-label="Cần di chuyển"><div id="knob"></div></div>
 <button class="pad" id="jump">Nhảy</button>

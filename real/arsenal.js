@@ -18,6 +18,14 @@ const EMBLEMS = {
   float(g) { for (const [x, y, s] of [[0, -0.32, 0.17], [-0.34, 0.02, 0.12], [0.34, 0.02, 0.12]]) { g.save(); g.translate(x, y); g.rotate(0.6 + x); g.strokeRect(-s, -s, s * 2, s * 2); g.restore(); } for (const x of [-0.3, 0, 0.3]) { g.beginPath(); g.moveTo(x, 0.62); g.lineTo(x, 0.32); g.moveTo(x - 0.09, 0.42); g.lineTo(x, 0.32); g.lineTo(x + 0.09, 0.42); g.stroke(); } },
   shock(g) { g.beginPath(); g.arc(-0.42, 0, 0.12, 0, 7); g.fill(); for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(-0.42, 0, 0.3 + i * 0.22, -0.75, 0.75); g.stroke(); } },
 };
+/** The same emblem as a picture for the menus. */
+export function emblem(id, color, size = 128) {
+  const c = Object.assign(document.createElement('canvas'), { width: size, height: size }), g = c.getContext('2d');
+  g.translate(size / 2, size / 2); g.scale(size * 0.68, size * 0.68);
+  g.strokeStyle = g.fillStyle = color; g.lineWidth = 0.085; g.lineCap = g.lineJoin = 'round';
+  EMBLEMS[id](g);
+  return c.toDataURL();
+}
 const css = (hex, k = 1) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
 
 /** Two old pages: text on the left, emblem and name on the right. Returns [ink on paper, glowing ink]. */

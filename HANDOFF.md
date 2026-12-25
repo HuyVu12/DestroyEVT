@@ -37,6 +37,7 @@ Trạng thái ghi ngày 2026-12-25.
 - `magic.js`: tám phép (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `spellshaders.js` là shader của chúng.
 - `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
+- `ui.js` thanh đồ, kho đồ và menu; hình trong `assets/ui/` chụp từ chính mô hình của game bằng `tools/assets/icons.py` (chạy lại khi thêm vũ khí hay màn).
 - `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.
 - `models.js` (máy tính, nhà), `materials.js`, `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `sound.js`.
 - `tools/tests/`: kịch bản Playwright. `tools/assets/`: công cụ dựng tài nguyên.
@@ -47,14 +48,16 @@ Trạng thái ghi ngày 2026-12-25.
 ## Điều khiển
 
 - WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
-- Phím 1-9, 0, -, = chọn vũ khí; sách phép là phím 7, F hoặc chuột phải để đổi phép.
+- Tab (hoặc B) mở kho đồ: mang tối đa 5 món và 4 phép, chỉ món mang theo mới dùng được; lựa chọn được nhớ cho lần sau.
+- Phím 1-5 hoặc lăn chuột đổi giữa các món mang theo; khi cầm sách, F hoặc chuột phải để đổi phép.
+- Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.
 
 ## Chạy
 
 - Chơi: `python -m http.server 8137` ở thư mục gốc rồi mở `http://127.0.0.1:8137/real/`.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
-- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại.
+- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại.
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
 - Trang tải three.js và Rapier từ cdn.jsdelivr.net.
 - Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.

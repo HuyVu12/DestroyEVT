@@ -9,7 +9,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={"width": 1280, "height": 720})
     pg.on("pageerror", lambda e: print("PE", (e.stack or str(e))[:900], flush=True)); pg.on("console", lambda m: m.type in("error","warning") and print("C", m.text[:400], flush=True))
     pg.goto(url, wait_until="commit"); pg.wait_for_function("window.game", timeout=100000); k=pg.keyboard; m=pg.mouse
-    k.press("2"); m.click(640,300); pg.wait_for_timeout(500); st('locked')
+    pg.evaluate("game.pick('pistol')"); m.click(640,300); pg.wait_for_timeout(500); st('locked')
     for key in "wasd": k.down(key); pg.wait_for_timeout(500); k.up(key); pg.wait_for_timeout(250); st(key)
     k.down("c"); pg.wait_for_timeout(500); st('crouch'); k.up("c"); k.press(" "); pg.wait_for_timeout(180); st('jump'); pg.wait_for_timeout(700)
     m.down(button="right"); pg.wait_for_timeout(500); st('zoom'); shot(0); m.up(button="right")
@@ -17,7 +17,7 @@ with sync_playwright() as p:
     # throw the vase / laptop
     at(-.6,-1.3,(-.6,.95,-2.15)); pg.wait_for_timeout(300); print('hint', pg.evaluate("[document.getElementById('hint').hidden,document.getElementById('hint').innerText]")); k.press("e"); pg.wait_for_timeout(600); st('grab'); shot(2)
     pg.evaluate("game.player.lookAt(1.6,1.3,2.7)"); pg.wait_for_timeout(600); shot(3); m.down(); m.up(); pg.wait_for_timeout(900); st('thrown'); shot(4)
-    k.press("6"); pg.wait_for_timeout(600); at(2,2,(-1.6,.5,0.2)); shot(5); m.down(); m.up(); pg.wait_for_timeout(4200); st('grenade'); shot(6)
+    k.press("4"); pg.wait_for_timeout(600); at(2,2,(-1.6,.5,0.2)); shot(5); m.down(); m.up(); pg.wait_for_timeout(4200); st('grenade'); shot(6)
     f=pg.evaluate("""async()=>{game.pick('bazooka');await new Promise(r=>setTimeout(r,500));game.player.lookAt(-1,.6,-1.5);let d=[],l=performance.now();game.fire();await new Promise(r=>{(function s(n){d.push(n-l);l=n; if(d.length<150) requestAnimationFrame(s); else r()})(l)});d.sort((a,b)=>a-b);return {med:d[75].toFixed(1),p95:d[142].toFixed(1),max:d[149].toFixed(1)}}"""); print('blast frames',f)
     k.press("Escape"); pg.evaluate("document.exitPointerLock()"); pg.wait_for_timeout(300); shot(7)
     sys.stdout.flush(); os._exit(0)

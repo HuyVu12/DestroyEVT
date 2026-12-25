@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
+import { makeUi } from './ui.js';
 import { loadWeapons, grenadeModel, chargeModel, clock as clockFace } from './weapons.js';
 import { createMagic, SPELLS, Band } from './magic.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
@@ -809,14 +810,14 @@ async function load(name) {
       room = await loadRoom(renderer, scene);
     } catch (e) {
       console.error(e);
-      $('loading').textContent = 'Không tải được căn phòng. Kiểm tra mạng rồi tải lại trang.';
+      $('status').textContent = 'Không tải được căn phòng. Kiểm tra mạng rồi tải lại trang.';
       return;
     }
     $('loading').hidden = true;
   }
   if ((name === 'city' || name === 'car') && !city) {
     $('loading').hidden = false;
-    $('loading').textContent = name === 'car' ? 'Đang lấy xe ra bãi...' : 'Đang dựng thành phố...';
+    $('status').textContent = name === 'car' ? 'Đang lấy xe ra bãi...' : 'Đang dựng thành phố...';
     try {
       const { loadCity } = await import('./city.js');
       const made = await loadCity(renderer, scene, camera);
@@ -830,7 +831,7 @@ async function load(name) {
       city = made;
     } catch (e) {
       console.error(e);
-      $('loading').textContent = 'Không tải được màn này. Kiểm tra mạng rồi tải lại trang.';
+      $('status').textContent = 'Không tải được màn này. Kiểm tra mạng rồi tải lại trang.';
       if (world) dress(targetName === 'room');
       return;
     }
@@ -866,6 +867,7 @@ async function load(name) {
   shadowState = -1;
   for (const b of document.querySelectorAll('[data-target]')) b.setAttribute('aria-pressed', b.dataset.target === name);
   shownScore = -1;
+  stale = true;
   if (fresh) { // shaders of the wreck, before the first explosion needs them
     const warm = shaderSamples(Object.values(fresh));
     for (const m of new Set(Object.values(fresh).map((d) => d.material))) warm.add(new THREE.Mesh(warmGeo, Object.assign(m.clone(), { side: THREE.DoubleSide })));
@@ -891,11 +893,12 @@ function aimAt(x, y) {
 }
 const centre = () => aimAt(innerWidth / 2, innerHeight / 2);
 centre();
-addEventListener('resize', centre);
+addEventListener('resize', () => { centre(); stale = true; });
 document.addEventListener('pointerlockchange', () => {
   centre();
   firing = zooming = false;
   document.body.classList.toggle('playing', locked());
+  if (!locked() && !ui.isOpen()) ui.open('menu'); // Esc
 });
 // settings survive a reload
 const saved = (() => { try { return JSON.parse(localStorage.getItem('smash') || '{}'); } catch { return {}; } })();
@@ -905,16 +908,30 @@ chooseLevel($('quality').value);
 $('quality').addEventListener('change', () => {
   settings.quality = $('quality').value;
   chooseLevel(settings.quality);
-  try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {}
+  store();
   if (world) load(targetName); // number of cars and trees
 });
 for (const [id, key] of [['sensitivity', 'sensitivity'], ['shake', 'shake']]) {
   $(id).value = settings[key];
   $(id).addEventListener('input', () => {
     settings[key] = +$(id).value;
-    try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} // private windows may refuse
+    store();
   });
 }
+// what is carried, the bag and the menu; the game stands still behind them
+let paused = false, stale = false;
+const store = () => { try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} }; // private windows may refuse
+const ui = makeUi({
+  saved: settings,
+  save: ({ weapons, spells }) => { Object.assign(settings, { weapons, spells }); store(); },
+  on: {
+    click: () => { initAudio(); play('step', { vol: 0.12, rate: 1.7, wet: 0 }); },
+    pick: (name) => pick(name),
+    turn: (i) => turnTo(i),
+    pause: (now) => { paused = now; firing = queued = zooming = false; drags.clear(); },
+    resume: (byHand) => { if (byHand && !touchDevice) lockPointer(); },
+  },
+});
 let zooming = false, zoom = 1;
 const turn = (dx, dy, rate) => {
   const k = (rate * settings.sensitivity) / zoom; // aiming slows the view down by the same factor it magnifies
@@ -937,7 +954,7 @@ canvas.addEventListener('pointerdown', (e) => {
     drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() });
     return;
   }
-  if (e.button === 2 && weapon === 'book') turnTo(spell + 1);
+  if (e.button === 2 && weapon === 'book') leaf(1);
   else if (e.button === 2 && locked()) zooming = true;
   if (e.button !== 0) return;
   if (!locked()) {
@@ -1024,8 +1041,6 @@ function pick(name) {
   if (name === 'book' && weapon !== name) { play('step', { vol: 0.3, rate: 0.6 }); sweep(500, 1500, 0.5, 0.12); }
   weapon = name;
   power = 0;
-  $('spells').hidden = name !== 'book';
-  document.body.classList.toggle('casting', name === 'book');
   views[weapon].group.visible = true;
   recoil = 0;
   sinceShot = 9;
@@ -1033,43 +1048,42 @@ function pick(name) {
   drawn = 0;
   pendingSwing = null;
   muzzleSprite.visible = false;
-  for (const b of document.querySelectorAll('[data-weapon]')) { b.setAttribute('aria-pressed', b.dataset.weapon === name); if (b.dataset.weapon === name) b.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }
+  ui.hold('weapons', name);
 }
 /** Turn the book to spell `i`. */
 function turnTo(i) {
   const n = SPELLS.length, to = ((i % n) + n) % n;
   if (to !== spell) { views.book.show(to, i > spell ? 1 : -1); sweep(2600, 700, 0.22, 0.25); play('step', { vol: 0.12, rate: 1.9 }); }
   spell = to;
-  for (const b of $('spells').children) { b.setAttribute('aria-pressed', +b.dataset.spell === spell); if (+b.dataset.spell === spell) b.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }
+  ui.hold('spells', SPELLS[spell].id);
 }
-SPELLS.forEach((s, i) => {
-  const b = document.createElement('button');
-  b.dataset.spell = i;
-  b.style.setProperty('--tone', '#' + s.color.toString(16).padStart(6, '0'));
-  b.textContent = s.name;
-  b.onclick = () => { initAudio(); turnTo(i); };
-  $('spells').append(b);
-});
-turnTo(0);
-const mute = () => ($('mute').textContent = toggleMute() ? '🔇' : '🔊');
+/** On to the next page among the spells that were taken along. */
+const leaf = (by) => turnTo(SPELLS.findIndex((s) => s.id === ui.next('spells', by)));
+leaf(0);
+const mute = () => { const quiet = toggleMute(); $('mute').setAttribute('aria-checked', !quiet); };
 $('mute').onclick = mute;
-$('reset').onclick = () => load(targetName);
-for (const b of document.querySelectorAll('[data-target]')) b.onclick = () => load(b.dataset.target);
-for (const b of document.querySelectorAll('[data-weapon]')) b.onclick = () => { initAudio(); pick(b.dataset.weapon); };
+const travel = (name) => { ui.close(); load(name); };
+$('reset').onclick = () => travel(targetName);
+for (const b of document.querySelectorAll('[data-target]')) b.onclick = () => travel(b.dataset.target);
 // a focused button would swallow Space
 for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
-const names = Object.keys(WEAPONS), KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='];
 addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const n = names[KEYS.indexOf(e.key)];
+  if (e.code === 'Tab' && !e.shiftKey && (locked() || ui.isOpen('bag')) || e.code === 'KeyB') {
+    e.preventDefault();
+    if (!e.repeat && physicsReady && weapon) ui.isOpen('bag') ? ui.close() : ui.open('bag');
+    return;
+  }
+  if (ui.isOpen()) return;
+  const n = ui.carried.weapons[e.key - 1];
   if (n) pick(n);
-  else if (e.code === 'KeyF' && weapon === 'book') turnTo(spell + (e.shiftKey ? -1 : 1));
+  else if (e.code === 'KeyF' && weapon === 'book') leaf(e.shiftKey ? -1 : 1);
   else if (e.code === 'KeyR') load(targetName);
   else if (e.code === 'KeyE' && !e.repeat) use();
-  else if (e.code === 'KeyQ') pick(lastWeapon);
+  else if (e.code === 'KeyQ') pick(ui.carried.weapons.includes(lastWeapon) ? lastWeapon : ui.next('weapons', 1));
   else if (e.code === 'KeyM') mute();
 });
-canvas.addEventListener('wheel', (e) => pick(names[(names.indexOf(weapon) + Math.sign(e.deltaY) + names.length) % names.length]), { passive: true });
+canvas.addEventListener('wheel', (e) => pick(ui.next('weapons', Math.sign(e.deltaY))), { passive: true });
 
 // ---------- loop ----------
 let shadowState = -1, shownScore = -1, clockTime = 0, walked = 0, drawn = 1, lookFor = 0;
@@ -1175,7 +1189,7 @@ function frame(real) {
     ray.setFromCamera(pointer, camera);
     aimed = world.held ? null : world.grabbable(world.raycast(ray.ray.origin.clone(), ray.ray.direction.clone(), true));
     $('hint').hidden = !(aimed || world.held);
-    $('hint').lastElementChild.textContent = world.held ? 'Bấm chuột: ném · E: thả' : 'Cầm lên';
+    $('hint').lastElementChild.textContent = world.held ? 'Thả, hoặc bấm chuột để ném' : 'Cầm lên';
     $('use').hidden = !(aimed || world.held);
     $('use').textContent = world.held ? 'Thả' : 'Cầm';
   }
@@ -1229,7 +1243,8 @@ function frame(real) {
   const score = world.fine ? Math.floor(world.progress * 1000) / 10 : Math.round(world.progress * 100);
   if (score !== shownScore) {
     shownScore = score;
-    $('score').textContent = score >= 100 ? 'Phá sạch 100%! 🎉' : `Đã phá ${String(score).replace('.', ',')}%`;
+    $('score').textContent = score >= 100 ? 'Phá sạch 100%!' : `Đã phá ${String(score).replace('.', ',')}%`;
+    $('hud').hidden = !score;
     $('fill').style.width = score + '%';
   }
 
@@ -1267,7 +1282,7 @@ physicsReady = true;
 outside.sky = scene.environment;
 await load('room');
 if (!world) await load('house'); // the room could not be downloaded
-pick('hammer');
+pick(ui.next('weapons', 0));
 // compile effect and shard shaders now, otherwise the first explosion stutters
 const warm = shaderSamples(Object.values(MATERIALS));
 // scans change material the moment they come loose
@@ -1288,6 +1303,11 @@ for (const [name, v] of Object.entries(views)) v.group.visible = name === weapon
 scene.remove(warm);
 for (const p of sprites.slice(0, 2)) p.s.visible = false;
 $('loading').hidden = true;
-renderer.setAnimationLoop(() => frame(Math.min(clock.getDelta(), 1 / 20)));
+renderer.setAnimationLoop(() => {
+  const real = Math.min(clock.getDelta(), 1 / 20);
+  if (!paused) return frame(real);
+  mixLoops(); // motors run down
+  if (stale) { stale = false; composer.render(); } // resized or rebuilt behind the panel
+});
 document.body.dataset.ready = 'yes';
 window.game = { get world() { return world; }, gfx, adaptInfo: () => ({ full, sharp, auto }), player, camera, scene, renderer, fire: () => (queued = true), hold: (on) => (firing = on), spell: turnTo, magic, frame, composer, pick, load, use }; // used by the end-to-end test
