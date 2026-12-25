@@ -255,7 +255,7 @@ export class World {
     else descs = [hull(piece.pts)];
     this.measure(piece);
     descs = descs.filter(Boolean);
-    const def = MATERIALS[piece.mat], small = !piece.standing && Math.max(...piece.ext) < 0.22;
+    const def = MATERIALS[piece.mat], small = !piece.standing && (Math.max(...piece.ext) < 0.22 || (piece.gen > 0 && def.cut === 'radial')); // panes of glass may lie through each other
     if (part.nested) for (const d of descs) d.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     for (const d of descs)
       d.setCollisionGroups(small ? SMALL : BIG).setMass(piece.mass / descs.length).setFriction(0.7).setRestitution(def.bounce ?? 0.12);
@@ -393,6 +393,13 @@ export class World {
     piece.face = (x * y + y * z + z * x) / 3;
   }
 
+  /** Nobody counts the splinters of a window sixty metres away. */
+  nearness(at) {
+    if (!this.player) return 1;
+    const p = this.player.translation();
+    return THREE.MathUtils.clamp(1.3 - Math.hypot(p.x - at.x, p.z - at.z) / 50, 0.35, 1);
+  }
+
   /** Split a part into shards. `at` is the world impact point, `E` the energy put in. */
   fracture(piece, at, velocity, E) {
     const def = MATERIALS[piece.mat];
@@ -402,7 +409,7 @@ export class World {
     this.detach(piece);
     this.wrecked(piece);
     const crack = crackEnergy(def.tough, piece.section);
-    const want = shardCount(E, crack, Math.max(2, Math.round(def.pieces * (piece.solid ? 2 : 1) * (piece.gen ? 0.5 : 1) * gfx.shards)));
+    const want = shardCount(E, crack, Math.max(2, Math.round(def.pieces * (piece.solid ? 2 : 1) * (piece.gen ? 0.5 : 1) * gfx.shards * this.nearness(at))));
     const pos = new THREE.Vector3().copy(piece.body.translation());
     const quat = new THREE.Quaternion().copy(piece.body.rotation());
     const local = at.clone().sub(pos).applyQuaternion(quat.clone().invert());
@@ -672,7 +679,7 @@ export class World {
 
   /** Break what is waiting, within a slice of the frame: a slow machine gets a longer slice, not a slower explosion. */
   breakQueued() {
-    const now = performance.now(), until = now + Math.max(FRACTURE_MS, Math.min(60, (now - (this.lastBreak || now)) * 0.3));
+    const now = performance.now(), until = now + Math.max(FRACTURE_MS, Math.min(14, (now - (this.lastBreak || now)) * 0.3));
     this.lastBreak = now;
     let heard = 0;
     while (this.queue.length && performance.now() < until) {
@@ -838,13 +845,14 @@ export class World {
   }
 
   step(dt) {
-    const wave = this.later.shift();
-    if (wave) {
-      this.rouse(wave.object);
-      this.explode(wave.at, wave.tnt, wave.object);
+    // one heavy job per frame: swap in a building, or let the blast work on it, or break things
+    const wave = this.later[0];
+    if (wave && !wave.object.awake) this.rouse(wave.object);
+    else {
+      if (wave) { this.later.shift(); this.explode(wave.at, wave.tnt, wave.object); }
+      this.breakQueued();
     }
     this.visit(dt);
-    this.breakQueued();
     if (this.dirty) {
       this.dirty = false;
       for (const i of floating(this.links, this.grounded, (n) => this.pieces[n].standing)) this.detach(this.pieces[i]);
