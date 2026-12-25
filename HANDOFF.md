@@ -12,7 +12,9 @@ Trạng thái ghi ngày 2026-12-25.
 - Xe trông thật, nhiều linh kiện hơn.
 - Một thành phố để tùy ý đập phá, có cả tên lửa và xe, và trông ngày càng giống phố thật.
 - Sách phép với nhiều phép khác nhau và nhiều vũ khí sinh động, có cả vũ khí phép thuật.
-- Mang được 9 vũ khí và 7 phép, tích chiêu để phép to và mạnh hơn.
+- Mang được 9 vũ khí, phép mang bao nhiêu cũng được và chọn bằng vòng tròn; tích chiêu nhiều nấc để phép to và mạnh hơn.
+- Nhiều phép, súng, trượng; ghép hai nguyên tố thành phép mới.
+- Xe, xe máy, thùng dầu nổ được; người nhìn thật hơn; có nhiều chỗ để đi, leo được lên nhà và tên lửa.
 - Phép lớn phải bùng nổ, mạnh và đã mắt.
 - Chú trọng cả hiệu ứng hình ảnh lẫn âm thanh.
 - Nhẹ nhất, tối ưu nhất, mượt nhất có thể, có mục chọn đồ họa cho máy yếu.
@@ -36,9 +38,15 @@ Trạng thái ghi ngày 2026-12-25.
 - `destruction.js`: thế giới vật lý, vỡ, nổ, và các lực mà phép dùng.
 - `physics.js`: công thức SI và số liệu vũ khí.
 - `arsenal.js`: hình cầm tay của sách phép, súng 6 nòng, phóng lựu, laser, mìn hẹn giờ, cưa máy; `weapons.js` là các vũ khí cũ.
-- `magic.js`: danh sách 17 phép và 8 phép đầu (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `magic2.js` là 9 phép sau (Thiên quang, Động đất, Sóng thần, Rồng lửa, Búa thần, Mưa kiếm, Núi lửa, Siêu tân tinh, Ngưng đọng); `spellshaders.js` là shader của chúng.
-- `relics.js`: 8 vũ khí phép thuật (cung ánh sáng, kiếm chém sóng, búa sấm, đũa phép, gậy sét, gậy băng, gậy rồng, găng trọng lực).
-- Giữ chuột (hoặc nút đánh) để tích chiêu: phép và vũ khí phép mạnh dần, đầy thanh thì to hơn hẳn.
+- `magic.js`: danh sách 21 phép và 8 phép đầu (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `magic2.js` là 9 phép sau (Thiên quang, Động đất, Sóng thần, Rồng lửa, Búa thần, Mưa kiếm, Núi lửa, Siêu tân tinh, Ngưng đọng); `magic3.js` là 4 phép (Khổng lồ đá, Lốc lửa, Mưa axit, Bom nguyên tử); `spellshaders.js` là shader của chúng.
+- `fusion.js`: hợp thể, 2 trong 5 nguyên tố (Lửa, Băng, Sét, Gió, Đất) ra 10 phép; mọi mesh tạo một lần rồi dùng lại.
+- `wheel.js`: vòng tròn chọn phép của sách và trượng (game chậm lại trong lúc chọn).
+- `relics.js`: 8 vũ khí phép thuật (cung ánh sáng, kiếm chém sóng, búa sấm, đũa phép, gậy sét, gậy băng, gậy rồng, găng trọng lực); đũa và ba gậy mỗi cây có 3 phép.
+- `guns2.js`: súng bắn tỉa, súng phun lửa, pháo điện từ.
+- Giữ chuột (hoặc nút đánh) để tích chiêu: phép và vũ khí phép mạnh dần qua các nấc `STAGES` trong `main.js`.
+- Xe, xe máy và thùng dầu nổ: ngưỡng và thời gian cháy ở `BOOM` trong `destruction.js`, hiệu ứng ở `fx.boom` trong `main.js`.
+- `wall.js`: gộp mỗi vật liệu của một vật đã bung thành một mesh, để phá nhiều nhà không nghẽn vì lệnh vẽ.
+- `people.js`: thân người (một mesh cho mỗi tư thế và mức chi tiết, màu và đồ đội đặt theo từng người); `street.js` cho họ đi bộ và chạy xe.
 - `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
 - `street.js`: cột điện và dây điện (dây chùng xuống khi cột đổ), xe máy, quán vỉa hè, ô tô và xe máy chạy trên đường, tiếng phố.
@@ -57,8 +65,10 @@ Trạng thái ghi ngày 2026-12-25.
 - WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
 - Thang: đứng gần thang, nhìn về phía nó, đi tới (W) hoặc nhảy là bám vào; W hoặc Space leo lên, S hoặc C leo xuống, W khi nhìn xuống cũng đi xuống; Space kèm S nhảy ra xa thang; lên hết thì đứng trên sàn.
 - Thang thoát hiểm nằm sau các tòa nhà, dẫn lên mái bằng; bệ phóng có thang lên sàn đỉnh tháp. Thang ngưng hoạt động khi thanh giữ nó (giá, sàn, thanh chống) rời ra.
-- Tab (hoặc B) mở kho đồ: mang tối đa 9 món và 7 phép, chỉ món mang theo mới dùng được; lựa chọn được nhớ cho lần sau.
-- Phím 1-9 hoặc lăn chuột đổi giữa các món mang theo; khi cầm sách, F hoặc chuột phải để đổi phép.
+- Tab (hoặc B) mở kho đồ: mang tối đa 9 món, chỉ món mang theo mới dùng được; phép không giới hạn; lựa chọn được nhớ cho lần sau.
+- Phím 1-9 hoặc lăn chuột đổi giữa các món mang theo.
+- Chọn sách phép hay gậy phép thì hiện vòng tròn chọn phép, chuột phải để mở lại; với sách, F lật sang phép kế tiếp.
+- Mục "Hợp thể" trong vòng tròn của sách: chọn nguyên tố thứ nhất rồi thứ hai.
 - Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.
 
 ## Chạy
@@ -67,7 +77,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Đăng để chơi qua mạng: `python tools/page.py <node_modules> <thư mục trống>` gói game thành một thư mục tự đủ (kèm thư viện, mô hình và âm thanh để trong JSON) rồi đăng thư mục đó thành artifact trên claude.ai.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
-- `arsenal.py` thử từng vũ khí và từng phép (thêm `0/4` đến `3/4` ở cuối để chạy từng phần song song), `charge.py` thử tích chiêu, `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
+- `arsenal.py` thử từng vũ khí, từng phép và cả 10 phép hợp thể (thêm `0/4` đến `3/4` ở cuối để chạy từng phần song song), `charge.py` thử tích chiêu, `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ladder.py` thử leo thang, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
 - Trang tải three.js và Rapier từ cdn.jsdelivr.net.
 - Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.
