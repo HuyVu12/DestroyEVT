@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { STRIDE, extremePoints, cells } from './meshcut.js';
 import { MATERIALS } from './materials.js';
+import { gfx } from './gfx.js';
 
 const BOUNDS = { x: [-3.4, 3.4], z: [-2.6, 2.8] };
 const SUN = new THREE.Vector3(-0.788, 0.545, 0.287); // same direction the light was baked with
@@ -151,6 +152,32 @@ export async function compileAhead(renderer, scene, camera) {
   target.dispose();
 }
 
+/** On a weaker level smaller pictures are kept: they take most of the graphics memory of the room. */
+async function lighter(scenes, sets, garden) {
+  const weak = gfx.name === 'low', most = gfx.name === 'high' ? 0 : 512;
+  if (!most) return;
+  const wanted = new Map(), want = (t, size) => { if (t?.isTexture) wanted.set(t, size); };
+  for (const s of scenes) s.traverse((o) => { for (const m of [].concat(o.material || [])) for (const v of Object.values(m)) want(v, most); });
+  for (const [set, k] of sets) for (const v of Object.values(set)) want(v, most * k * (weak ? 1 : 2));
+  want(garden, weak ? 2048 : 4096);
+  const done = new Map(); // several textures can share one picture
+  for (const [t, size] of wanted) {
+    const { image } = t, scale = size / Math.max(image.width, image.height);
+    if (!(scale < 1)) continue;
+    if (!done.has(image)) {
+      const c = document.createElement('canvas');
+      c.width = Math.round(image.width * scale); c.height = Math.round(image.height * scale);
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(image, 0, 0, c.width, c.height);
+      done.set(image, c);
+    }
+    t.image = done.get(image);
+    t.needsUpdate = true;
+  }
+  for (const image of done.keys()) image.close?.();
+}
+
 let ready;
 /** Loads once; later calls return the same room. */
 export const loadRoom = (renderer, scene) => (ready ??= build(renderer, scene).catch((e) => { ready = null; throw e; }));
@@ -173,6 +200,7 @@ async function build(renderer, scene) {
     surface('floor'), surface('wall', { color: new THREE.Color(1.62, 1.68, 1.72), normalScale: new THREE.Vector2(0.6, 0.6) }), surface('rug', { color: new THREE.Color(1.3, 1.3, 1.3) }),
   ]);
   performance.mark('room files');
+  await lighter([gltf.scene], [[floor, 2], [wall, 1], [rug, 1]], garden);
   garden.mapping = THREE.EquirectangularReflectionMapping;
 
   const mask = new THREE.DataTexture(new Uint8Array(68 * 54), 68, 54, THREE.RedFormat);
@@ -190,6 +218,7 @@ async function build(renderer, scene) {
     if (!baked.has(key)) {
       if (plain[m.name]) m.setValues(plain[m.name]);
       if (/picture.*glass/.test(m.name)) Object.assign(m, { map: null, metalnessMap: null, roughnessMap: null, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.08, depthWrite: false }); // the scan stores the pane as opaque
+      if (m.name === 'trim') Object.assign(m, { roughness: 0.6, envMapIntensity: 0.25 }); // its hair-thin edges mirrored the bright windows as rows of dots
       if (m.name === 'curtain') m.side = THREE.DoubleSide;
       m.vertexColors = false;
       baked.set(key, bakedMaterial(m, PROBE, isShell && lightRoom));
@@ -203,7 +232,15 @@ async function build(renderer, scene) {
     if (/^(room|rug)/.test(name)) {
       const g = unpacked(o.geometry).applyMatrix4(o.matrixWorld);
       const flat = !g.attributes.color; // floor, walls, ceiling, rug; frames and door carry their light in the vertices
-      if (!flat) g.setAttribute('baked', g.attributes.color);
+      if (!flat) {
+        const c = g.attributes.color;
+        // the rounded edges against the wall caught light from outside in the bake and glitter as white dots
+        if (o.material.name === 'trim') for (let i = 0; i < c.count; i++) {
+          const n = g.attributes.normal, straight = Math.max(Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i)));
+          if (straight < 0.98) for (let k = 0; k < 3; k++) c.setComponent(i, k, Math.min(c.getComponent(i, k), 0.16));
+        }
+        g.setAttribute('baked', c);
+      }
       if (flat) chartBounds(g, 4.5 / 1024);
       const mesh = new THREE.Mesh(g, bake(o.material, flat));
       mesh.receiveShadow = true;
