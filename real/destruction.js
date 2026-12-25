@@ -661,12 +661,27 @@ export class World {
       if (p < held) {
         if (def.sheet && !d) this.dent(piece, at, dir, Math.min(0.08, dentDepth(E, 250, def.sheet)));
         else this.fx.decal(piece, at, dir);
+        if (!d) this.jar(piece, at, dir, E);
         return left;
       }
       this.detach(piece);
     } else if (d) this.fx.decal(null, at, dir);
     this.shove(piece, at, dir, p);
     return left;
+  }
+
+  /** A blow on something that holds runs through it: glass set in a frame cracks although the frame does not. A heavy wall swallows the blow. */
+  jar(piece, at, dir, E) {
+    const passed = E * 0.3 * Math.min(1, 6 / piece.mass);
+    for (const i of this.links[this.pieces.indexOf(piece)] || []) {
+      const q = this.pieces[i];
+      if (!q.standing || q.gone || MATERIALS[q.mat].tough > 200) continue;
+      let near = Infinity, spot = null;
+      for (const c of q.colliders) { const o = c.projectPoint(at, true), r = o ? at.distanceTo(o.point) : Infinity; if (r < near) { near = r; spot = o.point; } }
+      const felt = passed * Math.exp(-near / 0.4);
+      this.measure(q);
+      if (spot && felt > this.crack(q)) this.queue.push({ piece: q, at: new THREE.Vector3().copy(spot), velocity: dir.clone().multiplyScalar(1.5), E: felt });
+    }
   }
 
   /** Momentum p along dir at a point: off-centre blows make it spin. */

@@ -1030,14 +1030,14 @@ function pick(name) {
   drawn = 0;
   pendingSwing = null;
   muzzleSprite.visible = false;
-  for (const b of document.querySelectorAll('[data-weapon]')) b.setAttribute('aria-pressed', b.dataset.weapon === name);
+  for (const b of document.querySelectorAll('[data-weapon]')) { b.setAttribute('aria-pressed', b.dataset.weapon === name); if (b.dataset.weapon === name) b.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }
 }
 /** Turn the book to spell `i`. */
 function turnTo(i) {
   const n = SPELLS.length, to = ((i % n) + n) % n;
   if (to !== spell) { views.book.show(to, i > spell ? 1 : -1); sweep(2600, 700, 0.22, 0.25); play('step', { vol: 0.12, rate: 1.9 }); }
   spell = to;
-  for (const b of $('spells').children) b.setAttribute('aria-pressed', +b.dataset.spell === spell);
+  for (const b of $('spells').children) { b.setAttribute('aria-pressed', +b.dataset.spell === spell); if (+b.dataset.spell === spell) b.scrollIntoView?.({ block: 'nearest', inline: 'center' }); }
 }
 SPELLS.forEach((s, i) => {
   const b = document.createElement('button');

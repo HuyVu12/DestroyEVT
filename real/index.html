@@ -52,17 +52,29 @@
   #use { right: 108px; bottom: 150px; width: 56px; height: 56px; }
   #jump { right: 24px; bottom: 198px; width: 60px; height: 60px; }
   @media (pointer: coarse) { .touch { display: inline; } .pad { display: block; } .mouse, #settings label:not(:first-child), #hint { display: none; } }
-  @media (max-width: 640px) {
+  @media (max-width: 1100px) {
+    #weapons { width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+    #weapons button { flex: 1 0 max-content; }
+  }
+  @media (max-width: 640px), (max-height: 480px) {
     button, .bar a { padding: 6px 7px; font-size: 12px; }
-    #weapons button { min-width: max-content; flex: 1; padding: 6px 7px; font-size: 11px; }
-    #weapons, #spells { width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+    #weapons button { min-width: 0; padding: 6px 7px; font-size: 11px; }
+    #spells { overflow-x: auto; scrollbar-width: none; }
     #spells { bottom: 58px; }
     .casting #help { display: none; }
     #weapons small { display: none; }
-    #targets { flex-wrap: wrap; justify-content: center; width: calc(100vw - 16px); }
-    #hud { top: 108px; }
     #help { bottom: 66px; }
-    #stick { bottom: 92px; }
+    #stick { bottom: 104px; }
+    #fire { bottom: 108px; }
+    #settings { top: 58px; right: 8px; padding: 5px 8px; }
+    #settings label:first-child { grid-auto-flow: column; align-items: center; gap: 8px; }
+    #settings select { width: 96px; }
+    #hud { top: 62px; }
+  }
+  @media (max-width: 640px) {
+    #targets { flex-wrap: wrap; justify-content: center; width: calc(100vw - 16px); }
+    #hud, #settings { top: 98px; }
+    #hud { left: 16px; transform: none; width: calc(100vw - 210px); }
   }
 </style>
 <script type="importmap">
