@@ -57,7 +57,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Chơi: `python -m http.server 8137` ở thư mục gốc rồi mở `http://127.0.0.1:8137/real/`.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
-- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại.
+- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
 - Trang tải three.js và Rapier từ cdn.jsdelivr.net.
 - Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.
