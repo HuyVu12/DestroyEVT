@@ -71,6 +71,9 @@ export function partGeometry(part, s) {
   return boxUV(geo, MATERIALS[part.m].tile || 1, part.uv);
 }
 
+/** What goes up when it has taken enough: joules it takes, seconds from alight to bang, the bang in kg of TNT, and the pressure (kPa) that counts. */
+export const BOOM = { car: { takes: 14000, fuse: 1.6, tnt: 1.3, shock: 60 }, bike: { takes: 4000, fuse: 0.9, tnt: 0.4, shock: 45 }, drum: { takes: 150, fuse: 0.12, tnt: 0.6, shock: 15 } };
+
 /** Drawable geometry of a scanned solid, one group per material. */
 function solidGeometry(solid, materials) {
   const { data, mat } = solid.mat.some((m, i, all) => i && m < all[i - 1]) ? sortSolid(solid) : solid, geo = new THREE.BufferGeometry();
@@ -133,6 +136,8 @@ export class World {
     this.parts = []; this.pieces = []; this.links = []; this.grounded = []; this.supports = {};
     this.geos = new Map();
     this.later = []; // blasts that still have to reach a sleeping building
+    this.charges = new Map(); // car, drum -> how much it has taken towards going up
+    this.fuses = []; // alight, waiting for the bang
     this.freed = []; // where standing parts just left, to wake debris that rested on them
     this.world.integrationParameters.numSolverIterations = gfx.name === 'low' ? 1 : 2;
     this.world.createCollider(RAPIER.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0).setFriction(0.9).setCollisionGroups(BIG));
@@ -647,12 +652,36 @@ export class World {
     piece.mesh.geometry.computeVertexNormals();
   }
 
+  /** Fuel takes the blow too: enough of it and the whole thing is alight, then goes up. */
+  feed(piece, energy) {
+    const kind = piece.part.blows;
+    if (!kind) return;
+    const key = piece.owner || piece.part.blowsId || kind;
+    let charge = this.charges.get(key);
+    if (!charge) this.charges.set(key, (charge = { heat: 0, lit: false }));
+    if (charge.lit || (charge.heat += energy) < BOOM[kind].takes) return;
+    charge.lit = true;
+    const fuse = BOOM[kind].fuse * (kind === 'drum' ? rand(0.6, 3) : 1); // drums go off one after another, not at once
+    this.fuses.push({ piece, kind, due: this.time + fuse });
+    if (fuse > 0.5) this.fx.burning?.(piece.pos, fuse);
+  }
+  /** One bang at a time. */
+  burnDown() {
+    if (this.time - (this.lastBang ?? -1) < 0.07) return;
+    const i = this.fuses.findIndex((f) => f.due <= this.time);
+    if (i < 0) return;
+    const [{ piece, kind }] = this.fuses.splice(i, 1);
+    this.lastBang = this.time;
+    this.fx.boom?.(piece.pos.clone(), kind, BOOM[kind].tnt);
+  }
+
   /**
    * A blow with energy E (J) and momentum p (kg m/s); `d` is the calibre when it is a bullet.
    * Returns the energy that flies on out of the other side.
    */
   hit(piece, at, dir, { E, p, d, slow }) {
     if (piece.gone) return E;
+    this.feed(piece, E);
     if (piece.barrel) this.breakUp(piece.barrel);
     const def = MATERIALS[piece.mat], brittle = piece.frozen || def.tough < 1000;
     this.measure(piece);
@@ -761,6 +790,7 @@ export class World {
       const def = MATERIALS[piece.mat];
       this.measure(piece);
       const wave = blast(tnt, near), pressure = wave.pressure * shade, impulse = wave.impulse * shade;
+      if (piece.part.blows && pressure > BOOM[piece.part.blows].shock) this.feed(piece, pressure * 100);
       const centre = piece.standing ? piece.pos : new THREE.Vector3().copy(piece.body.translation());
       const away = centre.clone().sub(at).normalize();
       const p = impulse * piece.face, speed = Math.min(22, p / piece.mass);
@@ -1162,6 +1192,7 @@ export class World {
       if (wave) { this.later.shift(); this.explode(wave.at, wave.tnt, wave.object); }
       this.breakQueued();
     }
+    this.burnDown();
     this.visit(dt);
     if (this.dirty) {
       this.dirty = false;
@@ -1225,6 +1256,7 @@ export class World {
       this.fx.sound(def.sound, piece.pos, false, Math.min(1, impact / 8));
       const E = 0.25 * piece.mass * impact * impact; // half of the lost kinetic energy goes into the piece
       if (piece.part.fuel && impact > 5) this.fx.fuel?.(piece.pos);
+      if (impact > 5) this.feed(piece, E);
       if (E > 4000 && crushed++ < 3) this.crush(piece, impact);
       if (E > this.crack(piece)) this.queue.push({ piece, at: piece.pos.clone(), velocity: new THREE.Vector3(), E });
       else if (impact > 4) this.fx.dust(piece.pos, def, 1);

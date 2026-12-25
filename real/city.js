@@ -164,6 +164,7 @@ async function build(renderer, scene, camera) {
   tags.box('plate', 0, 0.315, -1.925, 0.47, 0.1, 0.006, { uv: PLATE, sharp: true, r: [0, Math.PI, 0] });
   farCar.push({ material: print, geometry: mergeGeometries([name.toNonIndexed(), ...tags.parts.map((p) => { const g = partGeometry(p, 1).rotateY(p.r[1]).translate(...p.p); return g.index ? g.toNonIndexed() : g; })]) });
   kind('car', [...shell, ...machinery(), ...tags.parts].map((p) => Object.assign(p, { nested: true, weld: 0.03 })), {}, { far: farCar, tinted: white, paint: true, coarse: (f) => simpler(f.geometry, 0.07) });
+  for (const p of kinds.car.parts) p.blows = 'car';
 
   // street furniture
   const prop = (name) => propFile.scene.children.find((c) => c.name.startsWith(name)), same = (m) => m;
@@ -197,6 +198,12 @@ async function build(renderer, scene, camera) {
   }
 
   streetKinds(kind, simpler);
+  for (const p of kinds.bike.parts) p.blows = 'bike';
+  for (const [name, m] of [['drumRed', 'paintRed'], ['drumBlue', 'pipeBlue']]) { // fuel drums, left about on the pavements
+    const { parts, hull } = kit();
+    Object.assign(turner(hull)(m, 0, 0, DRUM, { seg: 20, free: true }), { blows: 'drum' });
+    kind(name, parts);
+  }
 
   // ---------- plan ----------
   const plan = [], put = (name, x, z, turn = 0, y = KERB, colour) => plan.push({ name, x, y, z, turn, colour });
@@ -223,6 +230,7 @@ async function build(renderer, scene, camera) {
       put('hydrant', X + s * 12, Z + s * e, any([0, 1, 2, 3])); put('bin', X - s * 9.6, Z + s * (e - 0.1), 0); put('cabinet', X + s * 6.2, Z + s * (e - 0.1), s > 0 ? 0 : 2);
       put('bench', X - s * 11.8, Z + s * (e - 0.4), s > 0 ? 0 : 2);
       put('tree', X + s * (e - 0.3), Z + 6 * s, any([0, 1, 2, 3]));
+      if (bx || bz) for (const [i, [u, v]] of [[0, 0], [0.66, 0.05], [0.31, -0.57], [1.35, -0.1]].entries()) put((i + bx + bz) % 2 ? 'drumRed' : 'drumBlue', X + s * (9.4 + u), Z + s * (e - 0.15 + v));
     }
   }
   put('launch', 0, 0); // the square in the middle
@@ -298,7 +306,7 @@ async function build(renderer, scene, camera) {
     const { parts, box, hull, cyl } = kit(), turned = turner(hull);
     for (let k = -4; k <= 4; k++) for (const x of [2.95, 19.95]) if (k || x > 9) box('concrete', x, 0.07, k * 2.8, 0.18, 0.14, 1.8, { round: 0.03 });
     for (const [x, z] of [[-3.6, 2], [-3.6, -2], [-4.4, 3.4], [-4.6, -3.3], [5.2, 3.6], [5.4, -3.5]]) turned('cone', x, z, CONE, { seg: 20, free: true });
-    for (const [x, z, y, m] of [[6.6, -5.6, 0, 'pipeBlue'], [7.25, -5.5, 0, 'paintRed'], [6.95, -6.15, 0, 'pipeBlue'], [6.93, -5.75, 0.885, 'pipeBlue'], [7.7, -6.1, 0, 'pipeBlue']]) turned(m, x, z, DRUM.map(([r, h]) => [r, h + y]), { seg: 24, free: true });
+    for (const [x, z, y, m] of [[6.6, -5.6, 0, 'pipeBlue'], [7.25, -5.5, 0, 'paintRed'], [6.95, -6.15, 0, 'pipeBlue'], [6.93, -5.75, 0.885, 'pipeBlue'], [7.7, -6.1, 0, 'pipeBlue']]) Object.assign(turned(m, x, z, DRUM.map(([r, h]) => [r, h + y]), { seg: 24, free: true }), { blows: 'drum', blowsId: `drum ${x} ${z} ${y}` });
     for (const s of [0, 1, 2]) { // water-filled road barriers
       const z = 5.8, x = -2.2 + s * 2.06;
       hull(s % 2 ? 'barrierWhite' : 'barrierRed', [-0.98, 0.98].flatMap((u) => [[-0.24, 0], [0.24, 0], [0.24, 0.16], [-0.24, 0.16], [0.1, 0.42], [-0.1, 0.42], [0.08, 0.86], [-0.08, 0.86]].map(([w, y]) => [x + u, y, z + w])), { free: true });
