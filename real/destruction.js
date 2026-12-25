@@ -154,6 +154,8 @@ export class World {
     this.time = 0;
     this.acc = 0;
     this.sleepers = new Map(); // collider handle -> object
+    this.ladders = model.ladders || []; // where the player can climb: see player.js
+    this.cut = new Set(); // `hold` keys of ladders whose bracket, landing or rails came loose
     this.tick = 0;
     this.names = 0;
     this.barrels = new Set(); // lengths of a tower or rocket that fall as one
@@ -332,9 +334,15 @@ export class World {
     piece.colliders = [];
   }
 
+  /** A ladder still holds while nothing that carries it has come loose. */
+  ladderOk(ladder) {
+    return !this.cut.has(ladder.hold);
+  }
+
   /** Take a standing part out of the structure; it still needs a body. */
   loosen(piece) {
     piece.standing = false;
+    if (piece.part.hold) this.cut.add(piece.part.hold);
     if (!piece.part.free) this.wrecked(piece); // a chair that was only pushed is not broken
     this.dirty = true;
     if (piece.part.wheel !== undefined) this.unsteady = true;

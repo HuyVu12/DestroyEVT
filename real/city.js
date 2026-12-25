@@ -97,10 +97,10 @@ async function build(renderer, scene, camera) {
     const { links, grounded } = structure(parts, 0.02);
     kinds[name] = { name, parts, links, grounded, supports, box, far, ...extra };
   };
-  for (const [name, make] of Object.entries(BUILDINGS)) { const { parts, supports } = make(); kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material }); }
+  for (const [name, make] of Object.entries(BUILDINGS)) { const { parts, supports, ladders } = make(); kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material, ladders }); }
 
   const site = MODELS.rocket();
-  kind('launch', site.parts, site.supports, { enter: true, coarse: (f, use) => simpler(f.geometry, use === 'shade' ? 0.3 : 0.16), near: 14 });
+  kind('launch', site.parts, site.supports, { enter: true, coarse: (f, use) => simpler(f.geometry, use === 'shade' ? 0.3 : 0.16), near: 14, ladders: site.ladders });
 
   /** A mesh from a file as one breakable part. */
   const scan = (node, how, look, change = (list) => list) => {
@@ -383,11 +383,20 @@ async function build(renderer, scene, camera) {
     changed = false;
   };
 
+  let copies = 0; // every placed copy has its own ladders, so breaking one ladder does not stop the next
   const objectOf = (p) => {
     const k = kinds[p.name], q = new THREE.Quaternion(), placed = () => p.at ?? new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
-    return {
+    const uid = '#' + ++copies, obj = {
       name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(placed()),
       show(on) { p.on = on; changed = true; },
+      /** Ladders where this copy stands: the climbing plane, the heights, and the part that holds them. */
+      get ladders() {
+        const at = placed(), dir = new THREE.Vector3();
+        return (k.ladders || []).map((l) => {
+          const lo = new THREE.Vector3(l.x, l.bottom, l.z).applyMatrix4(at), hi = new THREE.Vector3(l.x, l.top, l.z).applyMatrix4(at), out = dir.set(Math.sin(l.yaw), 0, Math.cos(l.yaw)).transformDirection(at);
+          return { x: lo.x, z: lo.z, yaw: Math.atan2(out.x, out.z), bottom: lo.y, top: hi.y, hold: l.hold + uid, owner: obj };
+        });
+      },
       unpack() {
         const at = p.lie ? p.lie(placed()) : placed(), id = '#' + this.id, v = new THREE.Vector3(), e = new THREE.Euler(), r = new THREE.Quaternion();
         q.setFromRotationMatrix(at); // where it is now: what drives has moved
@@ -398,6 +407,7 @@ async function build(renderer, scene, camera) {
           e.setFromQuaternion(r.copy(q).multiply(new THREE.Quaternion().setFromEuler(e.set(...part.r))));
           own.r = [e.x, e.y, e.z];
           if (part.bear) own.bear = part.bear + id;
+          if (part.hold) own.hold = part.hold + uid;
           if (part.m === 'stucco' || part.coat) own.tint = p.colour;
           if (part.s === 'mesh') { own.baked = swap(part.baked); own.loose = swap(part.loose); }
           return own;
@@ -407,6 +417,7 @@ async function build(renderer, scene, camera) {
         return { parts, links: k.links, grounded: k.grounded, supports };
       },
     };
+    return obj;
   };
   const objects = plan.map(objectOf);
   const paints = PAINTS.map((c) => new THREE.Color(c));
@@ -443,7 +454,7 @@ async function build(renderer, scene, camera) {
       skip.forEach((o) => o.show(false));
       const driving = life.reset();
       return {
-        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], statics, scale: 1, shadow: 46, follow: true,
+        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders), statics, scale: 1, shadow: 46, follow: true,
         spawn: { x: PITCH - BLOCK / 2 + 1.6, z: 14, aimX: 0, aimY: 13, aimZ: 0 }, // on the pavement, out of the traffic
         vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),

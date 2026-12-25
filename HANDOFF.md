@@ -45,6 +45,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Xe đang chạy vẫn là vật "ngủ" (hộp va chạm đi theo xe); trúng đòn thì bung thành bộ phận thật tại chỗ. Xe đỗ lại khi có người hoặc xác xe phía trước.
 - `ui.js` thanh đồ, kho đồ và menu; hình trong `assets/ui/` chụp từ chính mô hình của game bằng `tools/assets/icons.py` (chạy lại khi thêm vũ khí hay màn).
 - `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.
+- `ladder.js`: thang (lan can, bậc, giá đỡ, sàn đứng), dùng cho tòa nhà (`buildings.js`) và bệ phóng (`rocket.js`); `player.js` leo theo `world.ladders` của `destruction.js`.
 - `models.js` (máy tính, nhà), `materials.js`, `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `sound.js`.
 - `tools/tests/`: kịch bản Playwright. `tools/assets/`: công cụ dựng tài nguyên.
 - Vật trong thành phố "ngủ": vẽ bằng InstancedMesh với một hộp va chạm, chỉ bung thành các bộ phận thật khi bị bắn, nổ gần, bị vật nặng rơi trúng, hoặc (với nhà) khi người chơi đến gần. Xem `sleep`, `rouse`, `install`, `crush` trong `destruction.js`.
@@ -54,6 +55,8 @@ Trạng thái ghi ngày 2026-12-25.
 ## Điều khiển
 
 - WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
+- Thang: đứng gần thang, nhìn về phía nó, đi tới (W) hoặc nhảy là bám vào; W hoặc Space leo lên, S hoặc C leo xuống, W khi nhìn xuống cũng đi xuống; Space kèm S nhảy ra xa thang; lên hết thì đứng trên sàn.
+- Thang thoát hiểm nằm sau các tòa nhà, dẫn lên mái bằng; bệ phóng có thang lên sàn đỉnh tháp. Thang ngưng hoạt động khi thanh giữ nó (giá, sàn, thanh chống) rời ra.
 - Tab (hoặc B) mở kho đồ: mang tối đa 9 món và 7 phép, chỉ món mang theo mới dùng được; lựa chọn được nhớ cho lần sau.
 - Phím 1-9 hoặc lăn chuột đổi giữa các món mang theo; khi cầm sách, F hoặc chuột phải để đổi phép.
 - Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.

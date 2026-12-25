@@ -1,5 +1,6 @@
 // A 66 m two-stage launch vehicle on its pad, at full size. Pure data like the other models; `look` holds the fine shapes.
 import { kit } from './models.js';
+import { ladder } from './ladder.js';
 
 const PI = Math.PI, TAU = PI * 2;
 const tidy = (v) => Math.round(v * 1e4) / 1e4;
@@ -220,6 +221,9 @@ export function rocket() {
   box('grating', gx, roofY + 0.05, 0, 3.4, 0.1, 3.4, { sharp: true });
   for (const [y, h, r] of [[0, 3.2, 0.1], [3.2, 2.9, 0.06]]) cyl('gantry', gx, roofY + 0.1 + y + h / 2, 0, r, h, 'y', 10);
   for (const x of [-1.5, 1.5]) for (const z of [-1.5, 1.5]) cyl('beacon', gx + x, roofY + 0.22, z, 0.1, 0.24, 'y', 12);
+  // a ladder up the far side of the tower, from the pad to the top grating; brackets at every level
+  const climb = ladder({ x: gx - 1.58 - 0.75, z: 0, yaw: -PI / 2, bottom: 1, top: roofY + 0.1, width: 0.6, levels: Array.from({ length: LEVELS }, (_, k) => PAD + k * H + H / 2) });
+  parts.push(...climb.parts);
   // service arms with hoses
   for (const [y, n] of [[PAD + 11.9, 2], [PAD + 29.9, 3], [PAD + 44.9, 3]]) {
     const from = gx + half + 0.12, to = -R - 0.02, len = to - from, cx = (from + to) / 2;
@@ -275,7 +279,7 @@ export function rocket() {
   for (let i = 0; i < 5; i++) turned('cone', 5 + i * 1.7, 11.5, CONE.map(([r, y]) => [r, y + PAD]), { seg: 16 });
 
   return {
-    parts, scale: 1, spawn: { x: 15, z: 30, aimY: 22 }, shadow: 45,
+    parts, scale: 1, spawn: { x: 15, z: 30, aimY: 22 }, shadow: 45, ladders: [climb.ladder],
     vents: [[...polar(R + 0.2, 1.4, BASE + 28)], [...polar(R + 0.2, 1.1, BASE + 45)], [5.2, PAD + 2.1, -9]],
     supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 8, core: 3.3, barrel: 9 }, tower: { x: gx, z: 0, reach: 2.6, safety: 4, core: 2.6, barrel: 9 }, water: { x: wx, z: wz, reach: 3.2, safety: 4, core: 3.2, barrel: 9 } },
   };

@@ -1,5 +1,6 @@
 // Buildings as lists of parts, storey by storey. Pure data like models.js, so node can test it.
 import { kit } from './models.js';
+import { ladder } from './ladder.js';
 
 /**
  * w, d: footprint. floors, high: storeys. wall: material. bays: windows on [front, side]. face: what a front bay is.
@@ -75,10 +76,20 @@ export function building({ w, d, floors, high, wall, bays, face, side = 'window'
     }
   }
   const top = floors * high;
+  // a fire escape on the back, bolted to the last pier; where it meets the roof the parapet has a gap
+  let escape = null;
+  if (back === 'window') {
+    const bw = w / bays[0], opening = Math.min(2.1, bw * 0.6), u = -w / 2 + ((bays[0] - 0.5) * w) / bays[0] + opening / 2 + (bw - opening) / 4;
+    escape = { x: -u }; // on() runs the back face with x = -u
+  }
   for (let i = 0; i < nx - 1; i++) for (let j = 0; j < nz - 1; j++) box('concrete', -w / 2 + ((i + 0.5) * w) / (nx - 1), top + 0.1, -d / 2 + ((j + 0.5) * d) / (nz - 1), w / (nx - 1) - 0.002, 0.2, d / (nz - 1) - 0.002);
   for (let s = 0; s < 4; s++) {
     const len = s < 2 ? w : d - 2 * T - 0.012, n = Math.ceil(len / 3);
-    for (let i = 0; i < n; i++) on(s, wall, -len / 2 + ((i + 0.5) * len) / n, top + 0.2 + 0.4, IN, len / n - 0.002, 0.8, T);
+    for (let i = 0; i < n; i++) {
+      const u = -len / 2 + ((i + 0.5) * len) / n;
+      if (s === 1 && escape && Math.abs(-u - escape.x) < len / n / 2 + 1) continue;
+      on(s, wall, u, top + 0.2 + 0.4, IN, len / n - 0.002, 0.8, T);
+    }
   }
   // on the roof: stair head, water tank on its stand, vents
   box(wall, -w / 4, top + 1.35, -d / 4, 2.4, 2.3, 2.4); box('concrete', -w / 4, top + 2.57, -d / 4, 2.7, 0.14, 2.7);
@@ -86,8 +97,14 @@ export function building({ w, d, floors, high, wall, bays, face, side = 'window'
   for (const a of [-0.45, 0.45]) for (const b of [-0.45, 0.45]) box('steelDark', tx + a, top + 0.6, tz + b, 0.07, 0.8, 0.07);
   box('steelDark', tx, top + 1.03, tz, 1.1, 0.06, 1.1);
   cyl('chrome', tx, top + 1.78, tz, 0.55, 1.44, 'y', 20);
+  const ladders = [];
+  if (escape) {
+    const fire = ladder({ x: escape.x, z: -d / 2 - 0.75, yaw: Math.PI, bottom: 0.8, top: top + 0.2, levels: Array.from({ length: floors }, (_, f) => f * high + high / 2), m: 'frame', deck: 'frame' }); // 'frame' is what the building already draws: no extra draw calls
+    parts.push(...fire.parts);
+    ladders.push(fire.ladder);
+  }
   if (extras) extras({ box, cyl, on, top });
-  return { parts, supports: { c: { x: 0, z: 0, reach: Math.hypot(w, d) / 2 + 2, safety: 2.6 } } };
+  return { parts, supports: { c: { x: 0, z: 0, reach: Math.hypot(w, d) / 2 + 2, safety: 2.6 } }, ladders };
 }
 
 export const BUILDINGS = {
