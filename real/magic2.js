@@ -37,7 +37,30 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigi
   water.renderOrder = 2;
   // the dragon: head with jaws, horns and eyes, and a body of scales that follows it
   const fire = (hex, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k) });
-  const scaly = (glow) => new THREE.MeshStandardMaterial({ color: 0x7a1c06, emissive: 0xff4206, emissiveIntensity: glow, roughness: 0.35, metalness: 0.45 });
+  const hide = (() => { // rows of overlapping plates: dark in the middle, fire at their rims
+    const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), g = c.getContext('2d');
+    g.fillStyle = '#ffb060';
+    g.fillRect(0, 0, 256, 256);
+    for (let row = -1; row <= 9; row++) for (let col = -1; col <= 9; col++) {
+      const x = col * 32 + (row % 2 ? 16 : 0), y = row * 28, shade = g.createRadialGradient(x, y - 4, 2, x, y, 24);
+      shade.addColorStop(0, '#1c0602');
+      shade.addColorStop(0.7, '#5a1404');
+      shade.addColorStop(1, '#e8641c');
+      g.fillStyle = shade;
+      g.beginPath();
+      g.moveTo(x - 17, y - 8);
+      g.quadraticCurveTo(x - 15, y + 17, x, y + 24);
+      g.quadraticCurveTo(x + 15, y + 17, x + 17, y - 8);
+      g.quadraticCurveTo(x, y - 18, x - 17, y - 8);
+      g.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(2, 1);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const scaly = (glow) => new THREE.MeshStandardMaterial({ color: 0xc0583a, map: hide, emissive: 0xff5a10, emissiveMap: hide, emissiveIntensity: glow * 1.7, roughness: 0.45, metalness: 0.35 });
   const head = new THREE.Group(), skin = scaly(0.75), bright = fire(0xffc04a, 2.4);
   {
     const part = (geo, mat, x, y, z, rx = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, 0, rz); head.add(m); return m; };
@@ -48,7 +71,7 @@ export function newSpells({ on, add, burst, blow, shockwave, pillar, cloud, sigi
     for (const s of [-1, 1]) {
       part(new THREE.ConeGeometry(0.11, 0.95, 5), bright, s * 0.3, 0.45, -0.45, -1.05, -s * 0.25);
       part(new THREE.ConeGeometry(0.07, 0.6, 5), bright, s * 0.45, 0.15, -0.3, -1.25, -s * 0.7);
-      part(new THREE.SphereGeometry(0.085, 10, 8), fire(0xffffff, 8), s * 0.24, 0.22, 0.42);
+      part(new THREE.SphereGeometry(0.055, 10, 8), fire(0xffc020, 6), s * 0.26, 0.24, 0.42);
       for (let k = 0; k < 4; k++) part(new THREE.ConeGeometry(0.035, 0.16, 4), fire(0xfff1d0, 4), s * (0.19 - k * 0.028), -0.07, 0.55 + k * 0.18, Math.PI);
     }
   }

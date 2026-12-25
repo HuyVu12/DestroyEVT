@@ -112,7 +112,7 @@ export function createMagic(on) {
   const domes = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24), domeMaterial(0xffffff))));
   const rune = circleTexture(), circles = [0, 1, 2].map(() => add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), circleMaterial(rune))));
   const bands = [0, 1, 2, 3].map(() => { const b = new Band(color.bolt); add(b.mesh); return b; });
-  const pillars = [0, 1, 2, 3, 4, 5].map(() => { const b = new Band(0xffffff, 2); add(b.mesh); return b; });
+  const pillars = [0, 1, 2, 3, 4, 5].map(() => { const b = new Band(0xffffff, 2); b.mesh.material.uniforms.heart.value = 1.1; b.mesh.material.uniforms.soft.value = 3.2; add(b.mesh); return b; });
   // a bright ring that runs out over the ground
   const ringMap = (() => {
     const c = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }), g = c.getContext('2d'), r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
@@ -185,8 +185,8 @@ export function createMagic(on) {
     start({ step(dt) {
       if (b.token !== token) return false;
       t += dt / life;
-      b.beam(at, top, wide * (1 - t * 0.8));
-      b.mesh.material.uniforms.power.value = Math.max(0, 1 - t) ** 1.2;
+      b.beam(at, top, wide * (1 - t * 0.8) * (1 + 0.1 * Math.sin(t * 40)));
+      b.mesh.material.uniforms.power.value = 0.6 * Math.max(0, 1 - t) ** 1.2;
       return t < 1;
     }, end() { if (b.token === token) b.mesh.visible = false; } });
   }

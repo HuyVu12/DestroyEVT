@@ -397,7 +397,7 @@ const fx = {
     // doors, bonnet and wheels are wrenched off and flung out
     if (car) world.tear(at, 2.8, 36, 1e9, (p) => p.pos.clone().sub(at).setY(0).normalize().multiplyScalar(rand(4, 11)).setY(rand(4, 12)));
     world.gust(at.clone().setY(at.y - 0.9), new THREE.Vector3(0, 1, 0), 4.5, 0.7, 2400 * tnt);
-    for (let i = 0; i < 10; i++) sprite(at, { color: i % 2 ? 0xff6a14 : 0xffb03a, size: rand(0.9, 1.7) * size, grow: 2.4, life: rand(0.5, 1.1), speed: 3.5 * size, rise: 3.5, glow: 2.8, opacity: 0.9 });
+    for (let i = 0; i < 10; i++) sprite(at, { color: i % 2 ? 0xff6a14 : 0xffb03a, size: rand(0.9, 1.7) * size, grow: 2.4, life: rand(0.5, 1.1), speed: 3.5 * size, rise: 3.5, glow: i % 2 ? 1.5 : 0, opacity: i % 2 ? 0.8 : 0.9 });
     for (let i = 0; i < 7; i++) sprite(at, { color: 0x1c1a19, size: rand(1.1, 2) * size, grow: 3, life: rand(2.5, 4.5), speed: 1.6, rise: 2.8, opacity: 0.55 });
     for (let i = 0; i < 24; i++) chip(at, 0xffb347, 0.03, rand(7, 17), rand(0.5, 1.3), 6, 9);
     if (fires.length < 8) fires.push({ at: at.clone().setY(Math.max(0.3, Math.min(at.y, 1.2))), life: car ? 12 : 6, due: 0, small: !car });

@@ -249,13 +249,13 @@ export const bandMaterial = (color) => make(/* glsl */ `
     v.xyz += normalize(cross(way, v.xyz) + 1e-6) * side.x * max(side.y, -v.z * 0.004 * sign(side.y));
     gl_Position = projectionMatrix * v;
   }`, /* glsl */ `
-  uniform float power;
+  uniform float power, heart, soft;
   uniform vec3 color;
   varying float across;
   void main() {
     float d = abs(across);
-    gl_FragColor = vec4((color * pow(max(0.0, 1.0 - d), 2.2) * 3.0 + vec3(9.0) * smoothstep(0.16, 0.03, d)) * power, 1.0);
-  }`, { color: new THREE.Color(color) }, { ...GLOW, side: THREE.DoubleSide });
+    gl_FragColor = vec4((color * pow(max(0.0, 1.0 - d), soft) * 3.0 + vec3(heart) * smoothstep(0.16, 0.0, d)) * power, 1.0);
+  }`, { color: new THREE.Color(color), heart: 9, soft: 2.2 }, { ...GLOW, side: THREE.DoubleSide });
 
 /** Runes on two turning rings around a star, drawn once. */
 export function circleTexture(size = 512) {
