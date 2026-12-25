@@ -10,8 +10,10 @@ Trạng thái ghi ngày 2026-12-25.
 - Vật lý và độ chi tiết của đồ vật quan trọng nhất, dùng nhiều công thức vật lý thật; tên lửa và nhà phải chắc chắn.
 - Di chuyển và thao tác phải mượt, dễ chịu.
 - Xe trông thật, nhiều linh kiện hơn.
-- Một thành phố để tùy ý đập phá, có cả tên lửa và xe.
-- Sách phép với nhiều phép khác nhau và nhiều vũ khí sinh động.
+- Một thành phố để tùy ý đập phá, có cả tên lửa và xe, và trông ngày càng giống phố thật.
+- Sách phép với nhiều phép khác nhau và nhiều vũ khí sinh động, có cả vũ khí phép thuật.
+- Mang được 9 vũ khí và 7 phép, tích chiêu để phép to và mạnh hơn.
+- Phép lớn phải bùng nổ, mạnh và đã mắt.
 - Chú trọng cả hiệu ứng hình ảnh lẫn âm thanh.
 - Nhẹ nhất, tối ưu nhất, mượt nhất có thể, có mục chọn đồ họa cho máy yếu.
 - Khi làm xong, nhờ MỘT agent khác kiểm tra xem đã đạt kỳ vọng chưa.
@@ -34,9 +36,13 @@ Trạng thái ghi ngày 2026-12-25.
 - `destruction.js`: thế giới vật lý, vỡ, nổ, và các lực mà phép dùng.
 - `physics.js`: công thức SI và số liệu vũ khí.
 - `arsenal.js`: hình cầm tay của sách phép, súng 6 nòng, phóng lựu, laser, mìn hẹn giờ, cưa máy; `weapons.js` là các vũ khí cũ.
-- `magic.js`: tám phép (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `spellshaders.js` là shader của chúng.
+- `magic.js`: danh sách 17 phép và 8 phép đầu (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `magic2.js` là 9 phép sau (Thiên quang, Động đất, Sóng thần, Rồng lửa, Búa thần, Mưa kiếm, Núi lửa, Siêu tân tinh, Ngưng đọng); `spellshaders.js` là shader của chúng.
+- `relics.js`: 8 vũ khí phép thuật (cung ánh sáng, kiếm chém sóng, búa sấm, đũa phép, gậy sét, gậy băng, gậy rồng, găng trọng lực).
+- Giữ chuột (hoặc nút đánh) để tích chiêu: phép và vũ khí phép mạnh dần, đầy thanh thì to hơn hẳn.
 - `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
+- `street.js`: cột điện và dây điện (dây chùng xuống khi cột đổ), xe máy, quán vỉa hè, ô tô và xe máy chạy trên đường, tiếng phố.
+- Xe đang chạy vẫn là vật "ngủ" (hộp va chạm đi theo xe); trúng đòn thì bung thành bộ phận thật tại chỗ. Xe đỗ lại khi có người hoặc xác xe phía trước.
 - `ui.js` thanh đồ, kho đồ và menu; hình trong `assets/ui/` chụp từ chính mô hình của game bằng `tools/assets/icons.py` (chạy lại khi thêm vũ khí hay màn).
 - `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.
 - `models.js` (máy tính, nhà), `materials.js`, `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `sound.js`.
@@ -48,8 +54,8 @@ Trạng thái ghi ngày 2026-12-25.
 ## Điều khiển
 
 - WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
-- Tab (hoặc B) mở kho đồ: mang tối đa 5 món và 4 phép, chỉ món mang theo mới dùng được; lựa chọn được nhớ cho lần sau.
-- Phím 1-5 hoặc lăn chuột đổi giữa các món mang theo; khi cầm sách, F hoặc chuột phải để đổi phép.
+- Tab (hoặc B) mở kho đồ: mang tối đa 9 món và 7 phép, chỉ món mang theo mới dùng được; lựa chọn được nhớ cho lần sau.
+- Phím 1-9 hoặc lăn chuột đổi giữa các món mang theo; khi cầm sách, F hoặc chuột phải để đổi phép.
 - Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.
 
 ## Chạy
@@ -58,7 +64,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Đăng để chơi qua mạng: `python tools/page.py <node_modules> <thư mục trống>` gói game thành một thư mục tự đủ (kèm thư viện, mô hình và âm thanh để trong JSON) rồi đăng thư mục đó thành artifact trên claude.ai.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
-- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
+- `arsenal.py` thử từng vũ khí và từng phép (thêm `0/4` đến `3/4` ở cuối để chạy từng phần song song), `charge.py` thử tích chiêu, `sleep.py` thử việc ngủ và bung, `bag.py` thử kho đồ và menu, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại (thêm `"car rocket"`, `weapons` hay `mobile` ở cuối để chỉ chạy phần đó).
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
 - Trang tải three.js và Rapier từ cdn.jsdelivr.net.
 - Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.
@@ -80,13 +86,15 @@ Trên máy ảo không có card đồ họa (chỉ tính phần CPU, không tín
 - Ảnh của căn phòng trong bộ nhớ đồ họa: 217 MB ở mức Thấp, 321 MB ở mức Vừa, 572 MB ở mức Cao.
 - Độ bền: nhà đứng sau 60 viên AK, 8 búa, 1 lựu đạn và 1 rocket, thường sập trong khoảng rocket thứ 2 đến thứ 3; tên lửa đứng sau 6 rocket bắn quanh thân.
 
+Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba góc nhìn trong thành phố, lệnh vẽ tăng từ 75-127 lên 115-172, tam giác tăng từ 110-490 nghìn lên 195-618 nghìn, phần CPU mỗi khung dưới 0,5 ms.
+
 ## Đã kiểm tra độc lập
 
 - Một agent riêng đã chơi thử và chấm phòng, nhà, xe, tên lửa, thành phố, 8 phép và 5 vũ khí mới; các lỗi nặng và vừa agent đó tìm ra đã sửa xong.
 
 ## Chưa kiểm tra
 
-- Tốc độ thật trên máy người dùng sau khi thêm tên lửa, xe mới, phép và vũ khí mới.
+- Tốc độ thật trên máy người dùng sau khi thêm tên lửa, xe mới, phép, vũ khí mới và phố đông xe.
 - Âm thanh mới chỉ được đo bằng số (không vỡ tiếng, đỉnh dưới 0,94), chưa có ai nghe bằng tai.
 - Điện thoại thật; mới thử bằng trình duyệt giả lập, dọc và ngang.
 
