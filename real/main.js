@@ -203,23 +203,38 @@ function sprite(at, { color, size, grow = 1, life, speed = 0, rise = 0, opacity 
   Object.assign(p, { life, max: life, size, grow, rise, opacity });
 }
 
+// Flying crumbs: all the dull ones are one draw and all the glowing ones another, however many there are.
+const CHIPS = 360, chips = [];
 const chipGeo = new THREE.TetrahedronGeometry(1);
-const chipMats = new Map();
-const chips = [];
+const [dullChips, litChips] = [new THREE.MeshStandardMaterial({ roughness: 0.8 }), new THREE.MeshBasicMaterial()].map((mat) => {
+  const mesh = new THREE.InstancedMesh(chipGeo, mat, CHIPS);
+  mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
+});
+const chipTint = new THREE.Color(), chipAt = new THREE.Matrix4(), chipSize = new THREE.Vector3();
 function chip(at, color, size, speed, life, glow = 0, gravity = 14) {
-  if (chips.length > 350) return;
-  const key = color + ':' + glow;
-  if (!chipMats.has(key)) {
-    const mat = glow ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
-    if (glow) mat.color.multiplyScalar(glow);
-    chipMats.set(key, mat);
-  }
-  const m = new THREE.Mesh(chipGeo, chipMats.get(key));
-  m.position.copy(at);
-  m.rotation.set(rand(0, 6), rand(0, 6), 0);
-  scene.add(m);
+  if (chips.length >= CHIPS) return;
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(0, 6), rand(0, 6), 0));
   const vel = new THREE.Vector3(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).multiplyScalar(speed);
-  chips.push({ m, vel, life, size: size * rand(0.5, 1.5), gravity });
+  chips.push({ pos: at.clone(), turn, vel, life, size: size * rand(0.5, 1.5), gravity, color, glow });
+}
+function moveChips(dt) {
+  dullChips.count = litChips.count = 0;
+  for (let i = chips.length - 1; i >= 0; i--) {
+    const c = chips[i];
+    c.life -= dt;
+    if (c.life <= 0) { chips[i] = chips[chips.length - 1]; chips.pop(); continue; }
+    c.vel.y -= c.gravity * dt;
+    c.pos.addScaledVector(c.vel, dt);
+    if (c.pos.y < 0.01) { c.pos.y = 0.01; c.vel.set(0, 0, 0); }
+    const mesh = c.glow ? litChips : dullChips, n = mesh.count++;
+    mesh.setMatrixAt(n, chipAt.compose(c.pos, c.turn, chipSize.setScalar(c.size * Math.min(1, c.life * 3))));
+    mesh.setColorAt(n, chipTint.set(c.color).multiplyScalar(c.glow || 1));
+  }
+  for (const mesh of [dullChips, litChips]) { mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true; }
 }
 
 const holeGeo = new THREE.PlaneGeometry(0.06, 0.06), craterGeo = new THREE.PlaneGeometry(0.11, 0.11), scarGeo = new THREE.PlaneGeometry(1.7, 1.7);
@@ -943,7 +958,8 @@ async function load(name) {
   relics.clear();
   unwind();
   for (const p of sprites) p.s.visible = false; // smoke of the old place
-  chips.splice(0).forEach((c) => scene.remove(c.m));
+  chips.length = 0;
+  moveChips(0);
   [...shots.splice(0), ...grenades.splice(0), ...charges.splice(0)].forEach((x) => scene.remove(x.m));
   const e = model.shadow;
   sun.target.position.set(0, name === 'room' ? 1.2 : following ? 0 : e * 0.4, 0);
@@ -1237,15 +1253,7 @@ function updateEffects(dt) {
     p.s.scale.setScalar(p.size * (1 + (p.grow - 1) * Math.sqrt(t)));
     p.s.material.opacity = p.opacity * (1 - t * t);
   }
-  for (let i = chips.length - 1; i >= 0; i--) {
-    const c = chips[i];
-    c.life -= dt;
-    if (c.life <= 0) { scene.remove(c.m); chips.splice(i, 1); continue; }
-    c.vel.y -= c.gravity * dt;
-    c.m.position.addScaledVector(c.vel, dt);
-    if (c.m.position.y < 0.01) { c.m.position.y = 0.01; c.vel.set(0, 0, 0); }
-    c.m.scale.setScalar(c.size * Math.min(1, c.life * 3));
-  }
+  moveChips(dt);
   for (let i = tracers.length - 1; i >= 0; i--) {
     tracers[i].life -= dt;
     if (tracers[i].life <= 0) { scene.remove(tracers[i].m); tracers.splice(i, 1); }

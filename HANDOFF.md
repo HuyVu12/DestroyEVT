@@ -91,6 +91,8 @@ Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba g�
 ## Đã kiểm tra độc lập
 
 - Một agent riêng đã chơi thử và chấm phòng, nhà, xe, tên lửa, thành phố, 8 phép và 5 vũ khí mới; các lỗi nặng và vừa agent đó tìm ra đã sửa xong.
+- Một agent riêng đã chơi thử đợt 9 vũ khí, 7 phép, tích chiêu, phép mới, vũ khí phép và phố đông xe.
+- Các lỗi agent đó tìm ra đã sửa: thiên thạch lớn không rơi, búa sấm giật vị trí, sóng xung kích chói trắng màn hình, xe máy và người lái như đồ chơi hoặc biến mất, chỗ xuất phát giữa đường, đồ vỉa hè chồng lên nhau, vài phép lớn nhìn từ xa chưa đã mắt.
 
 ## Chưa kiểm tra
 
@@ -104,6 +106,7 @@ Sau khi thêm phố (đo trên máy ảo, 800x450, mức tự chọn): ở ba g�
 2. Sấm sét lần đầu và hố đen trong phòng vẫn có khung dài (75-100 ms trên máy ảo).
 3. Vệt nắng trên ghế sofa đen trong phòng còn hơi gắt và viền hơi lởm chởm.
 4. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
+5. Phép lớn làm sập nhiều nhà cùng lúc vẫn có khung dài (trên máy ảo, riêng phần CPU: khoảng 180 ms với siêu tân tinh tích đầy) và để lại vài trăm mảnh vẽ riêng.
 
 ## Tài nguyên gốc không có trong kho
 
