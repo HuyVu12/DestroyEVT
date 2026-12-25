@@ -10,7 +10,9 @@ Trạng thái ghi ngày 2026-12-25.
 - Vật lý và độ chi tiết của đồ vật quan trọng nhất, dùng nhiều công thức vật lý thật; tên lửa và nhà phải chắc chắn.
 - Di chuyển và thao tác phải mượt, dễ chịu.
 - Xe trông thật, nhiều linh kiện hơn.
-- Một thành phố để tùy ý đập phá.
+- Một thành phố để tùy ý đập phá, có cả tên lửa và xe.
+- Sách phép với nhiều phép khác nhau và nhiều vũ khí sinh động.
+- Chú trọng cả hiệu ứng hình ảnh lẫn âm thanh.
 - Nhẹ nhất, tối ưu nhất, mượt nhất có thể, có mục chọn đồ họa cho máy yếu.
 - Khi làm xong, nhờ MỘT agent khác kiểm tra xem đã đạt kỳ vọng chưa.
 - Bản khối vuông trong `voxel/` giữ nguyên, không sửa.
@@ -27,44 +29,62 @@ Trạng thái ghi ngày 2026-12-25.
 
 ## Cấu trúc
 
-- `real/`: bản chân thực. `main.js` (vòng lặp, vũ khí, hiệu ứng, đồ họa), `destruction.js` (thế giới vật lý), `physics.js` (công thức SI), `materials.js`, `models.js` (máy tính, nhà, tên lửa), `room.js` (căn phòng), `city.js` và `buildings.js` (thành phố), `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `weapons.js`, `sound.js`.
+- `real/`: bản chân thực.
+- `main.js`: vòng lặp, vũ khí, hiệu ứng, đồ họa.
+- `destruction.js`: thế giới vật lý, vỡ, nổ, và các lực mà phép dùng.
+- `physics.js`: công thức SI và số liệu vũ khí.
+- `arsenal.js`: hình cầm tay của sách phép, súng 6 nòng, phóng lựu, laser, mìn hẹn giờ, cưa máy; `weapons.js` là các vũ khí cũ.
+- `magic.js`: tám phép (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `spellshaders.js` là shader của chúng.
+- `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
+- `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
+- `models.js` (máy tính, nhà), `materials.js`, `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `sound.js`.
 - `tools/tests/`: kịch bản Playwright. `tools/assets/`: công cụ dựng tài nguyên.
 - Vật trong thành phố "ngủ": vẽ bằng InstancedMesh với một hộp va chạm, chỉ bung thành các bộ phận thật khi bị bắn, nổ gần, bị vật nặng rơi trúng, hoặc (với nhà) khi người chơi đến gần. Xem `sleep`, `rouse`, `install`, `crush` trong `destruction.js`.
+- Mọi hiệu ứng dùng chung một đèn điểm (`flash`), vì thêm đèn là phải dịch lại shader và gây khựng.
+- Bloom chỉ bật ở mức Cao, nên hiệu ứng phải tự có quầng sáng riêng.
+
+## Điều khiển
+
+- WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
+- Phím 1-9, 0, -, = chọn vũ khí; sách phép là phím 7, F hoặc chuột phải để đổi phép.
 
 ## Chạy
 
 - Chơi: `python -m http.server 8137` ở thư mục gốc rồi mở `http://127.0.0.1:8137/real/`.
-- Test logic: `cd real && node test.mjs`.
+- Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
+- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `real_e2e.py` các màn cũ và điện thoại.
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
-- Trang tải three.js và Rapier từ cdn.jsdelivr.net, nên môi trường chạy test phải cho phép tên miền này.
+- Trang tải three.js và Rapier từ cdn.jsdelivr.net.
+- Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.
 - Máy không có card đồ họa sẽ vẽ bằng CPU: xem hình và lỗi được, nhưng số khung hình không có ý nghĩa.
 
-## Số đo gần nhất (Intel Iris Xe, cắm sạc)
+## Số đo gần nhất
+
+Trên máy người dùng (Intel Iris Xe, cắm sạc), đo trước đợt sửa này:
 
 - Phòng: khoảng 55-60 khung hình/giây khi đứng yên, tải 13-16 giây.
-- Bắn bazooka trong phòng, cửa sổ 1920x960: khung giữa 47 ms, p95 100 ms, lâu nhất 383 ms, độ nét tự hạ còn 0,55. Phép đo này có trước khi thêm mức đồ họa và trước khi hỏi trước thuộc tính shader trong `compileAhead`.
-- Thành phố, mức Vừa, chưa phá gì: khung giữa 16,7 ms ở cả 5 góc nhìn, độ nét tự hạ còn 0,72, tải 4,6-6,3 giây.
-- Độ bền trước khi đổi phần lõi: nhà đứng sau 60 viên AK, 1 lựu đạn và 1 rocket, sập ở rocket thứ 2; tên lửa đổ ở rocket thứ 6.
+- Thành phố, mức Vừa, chưa phá gì: khung giữa 16,7 ms ở cả 5 góc nhìn, độ nét tự hạ còn 0,72.
+
+Trên máy ảo không có card đồ họa (chỉ tính phần CPU, không tính vẽ):
+
+- Thành phố có tên lửa: mức Thấp 402-520 nghìn tam giác và 132-143 lệnh vẽ, mức Cao 707-868 nghìn tam giác và 149-172 lệnh vẽ.
+- Bung một vật: bệ phóng khoảng 60 ms, tòa nhà 7-34 ms, xe khoảng 28 ms, đồ nhỏ dưới 10 ms.
+- Bazooka trong phòng: khung lâu nhất từ khoảng 94-113 ms còn khoảng 50 ms, phát thứ hai khoảng 28 ms.
+- Ảnh của căn phòng trong bộ nhớ đồ họa: 217 MB ở mức Thấp, 321 MB ở mức Vừa, 572 MB ở mức Cao.
+- Độ bền: nhà đứng sau 60 viên AK, 8 búa, 1 lựu đạn và 1 rocket, thường sập trong khoảng rocket thứ 2 đến thứ 3; tên lửa đứng sau 6 rocket bắn quanh thân.
 
 ## Chưa kiểm tra
 
-- `raze.py` chưa chạy xong lần nào: phá nhà, xe trong thành phố, thời gian bung một vật (đo bằng `performance.measure('wake ...')`), nhà sập đè nhà bên cạnh.
-- Lần sửa cuối trong `city.js`: cỡ cây và đèn đường (trước đó bị nhỏ), màu tường stucco và precast, ánh sáng nền 1,35.
-- Màn "Xe hơi" giờ dùng xe mới qua `city.car()`; chưa mở lần nào.
-- Các màn cũ (phòng, máy tính, nhà, tên lửa) sau khi tách `install` khỏi hàm dựng `World`.
-- Từng mức đồ họa Thấp / Vừa / Cao và việc tự hạ mức.
+- Tốc độ thật trên máy người dùng sau khi thêm tên lửa, xe mới, phép và vũ khí mới.
+- Âm thanh mới chỉ được đo bằng số (không vỡ tiếng, đỉnh dưới 0,94), chưa có ai nghe bằng tai.
+- Điện thoại thật; mới thử bằng trình duyệt giả lập, dọc và ngang.
 
 ## Việc còn lại
 
-1. Chạy các kiểm tra ở trên và sửa lỗi.
-2. Giảm khựng khi nổ trong phòng và khi bung nhà; xem có cần chia việc bung ra nhiều khung hình không.
-3. Khung xe được neo cố định (`anchor`), nên mất hết bánh xe vẫn đứng nguyên độ cao; cần làm cho hợp lý.
-4. Viết test node cho `buildings.js` (không có phần nào lơ lửng) và cho việc ngủ, bung.
-5. `models.js` vẫn còn hàm `car()` cũ mà `test.mjs` đang dùng; bỏ đi khi xe mới chạy ổn.
-6. Bức tranh ở tường TV trong phòng trông đen hoàn toàn; kiểm tra `hanging_picture_frame_01`. Mép tường và trần trong phòng còn vệt đốm trắng.
-7. Kiểm tra búa đập tường gạch và góc nhìn sau khi lựu đạn nổ.
-8. Đo lại trên máy thật của người dùng, rồi nhờ một agent độc lập đánh giá.
+1. Đo lại trên máy thật rồi chỉnh các mức trong `gfx.js` nếu cần.
+2. Sấm sét lần đầu và hố đen trong phòng vẫn có khung dài (75-100 ms trên máy ảo).
+3. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
 
 ## Tài nguyên gốc không có trong kho
 
