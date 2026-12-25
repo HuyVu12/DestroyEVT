@@ -37,6 +37,7 @@ Trạng thái ghi ngày 2026-12-25.
 - `magic.js`: tám phép (Cầu lửa, Hố đen, Thiên thạch, Sấm sét, Băng giá, Lốc xoáy, Vô trọng lực, Sóng xung kích); `spellshaders.js` là shader của chúng.
 - `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
+- `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.
 - `models.js` (máy tính, nhà), `materials.js`, `gfx.js` (mức đồ họa), `shatter.js` và `shatter.worker.js` (cắt mảnh chạy nền), `meshcut.js`, `player.js`, `sound.js`.
 - `tools/tests/`: kịch bản Playwright. `tools/assets/`: công cụ dựng tài nguyên.
 - Vật trong thành phố "ngủ": vẽ bằng InstancedMesh với một hộp va chạm, chỉ bung thành các bộ phận thật khi bị bắn, nổ gần, bị vật nặng rơi trúng, hoặc (với nhà) khi người chơi đến gần. Xem `sleep`, `rouse`, `install`, `crush` trong `destruction.js`.
@@ -53,11 +54,12 @@ Trạng thái ghi ngày 2026-12-25.
 - Chơi: `python -m http.server 8137` ở thư mục gốc rồi mở `http://127.0.0.1:8137/real/`.
 - Test logic: `node real/test.mjs`.
 - Test trình duyệt: `python tools/tests/<tên>.py . out` (tạo thư mục `out` trước; cần `pip install playwright pillow` và Chromium).
-- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `real_e2e.py` các màn cũ và điện thoại.
+- `arsenal.py` thử từng vũ khí và từng phép (thêm `0` hoặc `1` ở cuối để chạy nửa này hoặc nửa kia), `sleep.py` thử việc ngủ và bung, `ice.py` thử phép Băng giá rồi đánh sập nhà (băng tan phải trả lại hết), `real_e2e.py` các màn cũ và điện thoại.
 - `town.py` xem và đo thành phố, `raze.py` phá thành phố, `boom.py` đo vụ nổ trong phòng, `phys.py . out house,rocket,computer` đo độ bền, `ctl.py` phím chuột thật, `mob.py` điện thoại, `e2e.py` bản khối vuông.
 - Trang tải three.js và Rapier từ cdn.jsdelivr.net.
 - Nơi chặn tên miền này: cài `three@0.180.0` và `@dimforge/rapier3d-compat@0.21.0` bằng npm rồi đặt `LIBS=<đường dẫn node_modules>` khi chạy test.
 - Máy không có card đồ họa sẽ vẽ bằng CPU: xem hình và lỗi được, nhưng số khung hình không có ý nghĩa.
+- Khi vẽ bằng CPU, `real_e2e.py` mất vài phút và có thể in `0` cho phát rocket vào tên lửa vì đọc kết quả trước khi quả đạn tới nơi.
 
 ## Số đo gần nhất
 
@@ -68,11 +70,15 @@ Trên máy người dùng (Intel Iris Xe, cắm sạc), đo trước đợt sử
 
 Trên máy ảo không có card đồ họa (chỉ tính phần CPU, không tính vẽ):
 
-- Thành phố có tên lửa: mức Thấp 402-520 nghìn tam giác và 132-143 lệnh vẽ, mức Cao 707-868 nghìn tam giác và 149-172 lệnh vẽ.
+- Thành phố có tên lửa: mức Thấp 402-520 nghìn tam giác và 132-143 lệnh vẽ, mức Cao 669-867 nghìn tam giác và 147-176 lệnh vẽ.
 - Bung một vật: bệ phóng khoảng 60 ms, tòa nhà 7-34 ms, xe khoảng 28 ms, đồ nhỏ dưới 10 ms.
 - Bazooka trong phòng: khung lâu nhất từ khoảng 94-113 ms còn khoảng 50 ms, phát thứ hai khoảng 28 ms.
 - Ảnh của căn phòng trong bộ nhớ đồ họa: 217 MB ở mức Thấp, 321 MB ở mức Vừa, 572 MB ở mức Cao.
 - Độ bền: nhà đứng sau 60 viên AK, 8 búa, 1 lựu đạn và 1 rocket, thường sập trong khoảng rocket thứ 2 đến thứ 3; tên lửa đứng sau 6 rocket bắn quanh thân.
+
+## Đã kiểm tra độc lập
+
+- Một agent riêng đã chơi thử và chấm phòng, nhà, xe, tên lửa, thành phố, 8 phép và 5 vũ khí mới; các lỗi nặng và vừa agent đó tìm ra đã sửa xong.
 
 ## Chưa kiểm tra
 
@@ -84,7 +90,8 @@ Trên máy ảo không có card đồ họa (chỉ tính phần CPU, không tín
 
 1. Đo lại trên máy thật rồi chỉnh các mức trong `gfx.js` nếu cần.
 2. Sấm sét lần đầu và hố đen trong phòng vẫn có khung dài (75-100 ms trên máy ảo).
-3. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
+3. Vệt nắng trên ghế sofa đen trong phòng còn hơi gắt và viền hơi lởm chởm.
+4. Ảnh của căn phòng chỉ được thu nhỏ theo mức đồ họa lúc mở phòng lần đầu; đổi mức sau đó phải tải lại trang mới có tác dụng.
 
 ## Tài nguyên gốc không có trong kho
 

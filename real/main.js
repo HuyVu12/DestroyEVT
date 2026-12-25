@@ -1092,6 +1092,7 @@ function updateViewmodel(dt) {
   tuck += ((player.running && sinceShot > 0.4 ? 1 : 0) - tuck) * (1 - Math.exp(-dt * 9));
   const step = Math.sin(walked) * 0.008 * Math.min(1.4, player.moving) * (calm ? 0 : 1);
   g.position.set(w.pose[0] * sideways * (1 - 0.35 * (zoom - 1)) - lag(sway.x) + step, w.pose[1] + bob - low + lag(sway.y), w.pose[2] + recoil);
+  if (weapon === 'book' && camera.aspect < 1) { g.position.y += 0.06; g.position.z -= 0.3; } // tall phones: above the stick and the buttons, small enough to see both hands
   g.rotation.set(recoil * 1.6 + pointer.y * 0.22 - lag(sway.y) * 2 - tuck * 0.25, -pointer.x * 0.3 + 0.08 + lag(sway.x) * 2.5 + tuck * 0.35, lag(sway.x) * 2);
   view.update?.(dt, clockTime, sinceShot, power);
   const a = view.action;
