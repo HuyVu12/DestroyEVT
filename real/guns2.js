@@ -14,16 +14,6 @@ const lit = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c
 const glowing = (color, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 const smooth = (x) => x * x * (3 - 2 * x);
 const between = (t, a, b) => smooth(THREE.MathUtils.clamp((t - a) / (b - a), 0, 1));
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(Math.PI / 2); // unit length along z, shared by every beam
-
-/** Lay a unit cylinder from a to b with the given width. */
-function place(mesh, a, b, width) {
-  mesh.position.lerpVectors(a, b, 0.5);
-  mesh.lookAt(b);
-  mesh.scale.set(width, width, a.distanceTo(b));
-  mesh.visible = true;
-}
-
 /** Rewrites `out` as a jagged line from a to b: no new points are made. */
 function zig(out, a, b, rough) {
   const n = out.length - 1;
@@ -168,7 +158,7 @@ export function makeGuns2(on) {
   const { scene, soft, sprite, chip } = on;
   const add = (mesh) => { mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh); return mesh; };
   const next = (pool) => { const x = pool.find((p) => !p.busy) || pool[0]; pool.push(...pool.splice(pool.indexOf(x), 1)); x.busy = true; return x; };
-  const tmp0 = V(), tmp1 = V();
+  const tmp0 = V(), tmp1 = V(), tmpA = V(), tmpB = V();
   let time = 0, eject = 0, spraying = 0, spent = 0;
 
   /** Strike everything within reach of `at`, a few at most. */
@@ -186,9 +176,13 @@ export function makeGuns2(on) {
     return n;
   }
 
-  // ---------- sniper: the round leaves a streak that thins out behind it ----------
-  const streakOuter = glowing(TINT.sniper, 3), streakCore = glowing(0xffffff, 4);
-  const streaks = Array.from({ length: 8 }, () => ({ outer: add(new THREE.Mesh(CYL, streakOuter)), core: add(new THREE.Mesh(CYL, streakCore)), busy: false, a: V(), b: V(), t: 0, dur: 0.5, w: 0.02 }));
+  // ---------- sniper: a bright streak from the muzzle, a flash where it hits ----------
+  // the streak is a ribbon (Band), which faces the camera like the railgun beam does
+  const streaks = Array.from({ length: 8 }, () => {
+    const s = { outer: new Band(TINT.sniper, 10), core: new Band(0xffffff, 10), busy: false, a: V(), b: V(), t: 0, dur: 0.8, w: 0.12, line: Array.from({ length: 10 }, () => V()) };
+    scene.add(s.outer.mesh, s.core.mesh);
+    return s;
+  });
   function shoot() {
     const world = on.world(), { origin, direction } = on.aim(), from = on.muzzle(), m = ARMS.sniper;
     const dir = direction.clone(), at = origin.clone();
@@ -197,8 +191,8 @@ export function makeGuns2(on) {
       const hit = world.raycast(at.clone(), dir.clone());
       if (!hit) break;
       end = hit.point.clone();
-      sprite(hit.point, { color: 0xffe2a0, size: 0.5, grow: 2.5, life: 0.09, glow: 4, opacity: 0.9 });
-      for (let k = 0; k < 8; k++) chip(hit.point, k % 3 ? 0xcdbfa6 : TINT.sniper, 0.014, rand(3, 8), rand(0.4, 0.8), 3, 8);
+      sprite(hit.point, { color: 0xfff0c0, size: 0.7, grow: 2.5, life: 0.14, glow: 6, opacity: 1 });
+      for (let k = 0; k < 12; k++) chip(hit.point, k % 3 ? 0xdcc8a0 : 0xfff0c0, 0.018, rand(3, 9), rand(0.4, 0.9), 4, 8);
       if (!hit.piece) { E = 0; break; } // ground and walls stop it
       const v = Math.sqrt((2 * E) / m.m);
       E = world.hit(hit.piece, hit.point, dir, { E, p: m.m * v, d: m.d });
@@ -206,11 +200,12 @@ export function makeGuns2(on) {
     }
     end ??= origin.clone().addScaledVector(dir, 300);
     const s = next(streaks);
-    Object.assign(s, { busy: true, t: 0, dur: 0.5, w: 0.035 });
+    Object.assign(s, { busy: true, t: 0, dur: 0.8, w: 0.12 });
     s.a.copy(from);
     s.b.copy(end);
-    on.glow(from, 60, TINT.sniper);
-    sprite(from, { color: 0xffd080, size: 0.45, grow: 3, life: 0.08, glow: 6, opacity: 1 });
+    on.glow(from, 30, TINT.sniper);
+    on.glow(end, 60, TINT.sniper);
+    sprite(from, { color: 0xffe0a0, size: 0.2, grow: 2.5, life: 0.1, glow: 6, opacity: 1 }); // the muzzle flash: a rifle's size, not a wall of light
     play('rifle', { vol: 1.5, rate: 0.6, wet: 1 });
     play('boom', { vol: 0.5, rate: 1.7, wet: 0.7 });
     sweep(1600, 160, 0.4, 0.4, 'noise');
@@ -224,19 +219,23 @@ export function makeGuns2(on) {
   function streakStep(s, dt) {
     s.t += dt;
     const k = s.t / s.dur;
-    if (k >= 1) { s.busy = s.outer.visible = s.core.visible = false; return; }
-    const head = Math.min(1, s.t / 0.06), tail = Math.min(1, Math.max(0, (s.t - 0.06) / 0.3));
+    if (k >= 1) { s.busy = s.outer.mesh.visible = s.core.mesh.visible = false; return; }
+    const head = Math.min(1, s.t / 0.05), tail = Math.min(1, Math.max(0, (s.t - 0.05) / 0.7));
     tmp0.lerpVectors(s.a, s.b, tail);
     tmp1.lerpVectors(s.a, s.b, head);
-    if (tmp0.distanceTo(tmp1) < 0.01) { s.outer.visible = s.core.visible = false; return; }
-    const w = s.w * (1 - 0.6 * k);
-    place(s.outer, tmp0, tmp1, w);
-    place(s.core, tmp0, tmp1, w * 0.4);
+    if (tmp0.distanceTo(tmp1) < 0.01) { s.outer.mesh.visible = s.core.mesh.visible = false; return; }
+    const L = s.line.length;
+    for (let i = 0; i < L; i++) s.line[i].lerpVectors(tmp0, tmp1, i / (L - 1));
+    const w = s.w * (1 - 0.5 * k);
+    s.outer.draw([{ points: s.line, width: w, thin: 1 }]);
+    s.core.draw([{ points: s.line, width: w * 0.5, thin: 1 }]);
+    s.outer.mesh.material.uniforms.power.value = 3 * (1 - k);
+    s.core.mesh.material.uniforms.power.value = 4 * (1 - k);
   }
 
-  // ---------- flamer: a stream of fire and smoke, every hit ignites and burns ----------
+  // ---------- flamer: a dense jet of fire from the nozzle, smoke curling up, flames left on the ground ----------
   const puffPool = (n, blending) => ({ at: 0, items: Array.from({ length: n }, () => ({ s: add(new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, depthWrite: false, transparent: true, blending }))), vel: V(), from: new THREE.Color(), to: new THREE.Color(), life: 0, max: 1, size: 1, grow: 1, opacity: 1, drag: 1, buoy: 0 })) });
-  const flames = puffPool(160, THREE.AdditiveBlending), smokes = puffPool(70, THREE.NormalBlending);
+  const flames = puffPool(360, THREE.NormalBlending), cores = puffPool(160, THREE.AdditiveBlending), smokes = puffPool(120, THREE.NormalBlending);
   function emit(pool, at, vel, o) {
     const p = pool.items[pool.at++ % pool.items.length];
     p.s.position.copy(at);
@@ -263,31 +262,50 @@ export function makeGuns2(on) {
   function spray() {
     const world = on.world(), { origin, direction } = on.aim(), from = on.muzzle();
     const hit = world.raycast(origin.clone(), direction.clone());
-    const at = hit && hit.distance < 14 ? hit.point.clone() : origin.clone().addScaledVector(direction, 14);
+    const reach = hit && hit.distance < 14 ? hit.distance : 14;
+    const at = origin.clone().addScaledVector(direction, reach);
     const dir = at.clone().sub(from).normalize(), far = from.distanceTo(at);
     spraying = 0.12;
     spent++;
-    for (let i = 0; i < 6; i++) {
-      const v = dir.clone().add(V(rand(-0.1, 0.1), rand(-0.08, 0.1), rand(-0.1, 0.1))).multiplyScalar(rand(15, 19));
-      const life = Math.min(0.9, (far + 0.6) / v.length());
-      const p = from.clone().addScaledVector(v, rand(0, 0.05));
-      if (i < 4) emit(flames, p, v, { size: 0.24, grow: rand(5, 8), life, from: 0xffe38a, to: 0xc8320c, bright: 2.4, opacity: 0.9, drag: 1.2 });
-      else emit(flames, p, v, { size: 0.22, grow: rand(4, 6), life: life * 0.7, from: 0xffffff, to: 0xffb030, bright: 2.2, opacity: 0.7, drag: 1.6 });
+    // 14 flames a tick, thin at the nozzle and widening: a yellow heart of light inside tongues of orange and red
+    for (let i = 0; i < 14; i++) {
+      const sp = rand(19, 24), v = dir.clone().multiplyScalar(sp).add(V(rand(-1.5, 1.5), rand(-1.1, 1.5), rand(-1.5, 1.5)));
+      const p = from.clone().addScaledVector(v, rand(0, 0.05)), life = rand(0.55, 0.95);
+      if (i < 4) emit(cores, p, v, { size: 0.09, grow: 7, life: life * 0.6, from: 0xffd860, to: 0xff5a08, bright: 1.5, opacity: 0.55, drag: 0.8, buoy: 0.5 });
+      else emit(flames, p, v, { size: 0.14, grow: 11, life: life * 1.1, from: i % 3 ? 0xff7a10 : 0xffb428, to: 0x8a1604, bright: 1.25, opacity: 0.8, drag: 0.8, buoy: 0.9 });
     }
-    if (spent % 3 === 0) sweep(rand(260, 420), 120, 0.18, 0.32);
-    if (spent % 4 === 0) rumble(0.12);
+    // the tongue at the mouth of the nozzle, which joins the jet to the gun
+    for (let i = 0; i < 5; i++) emit(cores, from.clone().addScaledVector(dir, i * 0.17 + rand(0, 0.08)), dir.clone().multiplyScalar(5), { size: 0.09 + 0.035 * i, grow: 1.8, life: 0.09, from: 0xffd860, to: 0xff6a10, bright: 1.5, opacity: 0.8 });
+    // smoke climbing off the jet
+    if (spent % 2 === 0) emit(smokes, from.clone().lerp(at, rand(0.3, 0.8)), V(rand(-0.3, 0.3), rand(0.6, 1.2), rand(-0.3, 0.3)), { size: 0.5, grow: 5, life: rand(1.6, 2.6), from: 0x4a4440, to: 0x1e1b19, opacity: 0.45, drag: 1, buoy: 1.4 });
+    if (spent % 3 === 0) loop('wind', 0.9, 0.6 + 0.1 * Math.sin(time * 5));
+    if (spent % 2 === 0) sweep(rand(180, 300), 90, 0.2, 0.36);
+    if (spent % 4 === 0) rumble(0.14);
     on.glow(from.clone().addScaledVector(dir, Math.min(3, far * 0.6)), 40, TINT.flamer);
     if (!hit || hit.distance >= 14) return;
-    const reach = 0.8 + far * 0.06;
-    knock(at, reach, dir, 1500, 1.8, 8);
-    if (spent % 6 === 0) { on.ignite(at.clone().addScaledVector(hit.normal, 0.15), 3.5); on.scorch(at, hit.normal, 1.4); }
-    emit(flames, at, hit.normal.clone().multiplyScalar(2).add(V(rand(-1, 1), rand(0, 1), rand(-1, 1))), { size: 0.7, grow: 2.5, life: 0.3, from: 0xffd060, to: 0xc02a08, bright: 2.4, opacity: 0.8, drag: 2 });
-    if (spent % 2 === 0) emit(smokes, at, V(rand(-0.4, 0.4), rand(0.3, 0.8), rand(-0.4, 0.4)), { size: 0.5, grow: 4, life: rand(1.4, 2.2), from: 0x3a3634, to: 0x25221f, opacity: 0.4, drag: 0.8, buoy: 0.9 });
-    on.glow(at, 60, TINT.flamer);
+    const reach2 = 0.9 + far * 0.06;
+    knock(at, reach2, dir, 1500, 1.8, 8);
+    if (spent % 4 === 0) { on.ignite(at.clone().addScaledVector(hit.normal, 0.15), 4); on.scorch(at, hit.normal, 1.6); }
+    // what burns where it lands, and flames left lying on the ground around it
+    for (let i = 0; i < 6; i++) emit(flames, at, V(rand(-2, 2), rand(0, 2), rand(-2, 2)), { size: 0.6, grow: 2.5, life: 0.5, from: 0xffb030, to: 0x9a1c06, bright: 1.3, opacity: 0.8, drag: 2 });
+    if (spent % 2 === 0) emit(flames, at.clone().add(V(rand(-0.9, 0.9), 0.05, rand(-0.9, 0.9))), V(0, 0.3, 0), { size: 0.55, grow: 1.6, life: rand(1.2, 2.2), from: 0xffa030, to: 0x7a1a06, bright: 1.4, opacity: 0.7, drag: 3, buoy: 0.5 });
+    on.glow(at, 70, TINT.flamer);
   }
 
-  // ---------- railgun: one bright beam through a line of things, and a blast where it ends ----------
-  const beams = Array.from({ length: 4 }, () => ({ halo: add(new THREE.Mesh(CYL, glowing(TINT.railgun, 1))), core: add(new THREE.Mesh(CYL, glowing(0xffffff, 1))), busy: false, a: V(), b: V(), t: 0, dur: 0.45, w: 0.1, k: 1 }));
+  // ---------- railgun: a bright thick beam that stays for 0.6-0.7 s, a spiral of light round it, crackling arcs, a blast at the end ----------
+  const RING = new THREE.TorusGeometry(1, 0.05, 6, 40);
+  const ringMat = glowing(TINT.railgun, 2.4);
+  const beams = Array.from({ length: 3 }, () => {
+    const b = {
+      core: new Band(0xffffff, 10), halo: new Band(TINT.railgun, 10), spiral: [new Band(TINT.railgun, 26), new Band(0xe8fbff, 26)],
+      arc: new Band(0xf0fdff, 16), rings: Array.from({ length: 5 }, () => add(new THREE.Mesh(RING, ringMat))),
+      line: Array.from({ length: 10 }, () => V()), helix: [0, 1].map(() => Array.from({ length: 26 }, () => V())),
+      arcLines: [{ points: Array.from({ length: 8 }, () => V()), width: 0.02 }, { points: Array.from({ length: 8 }, () => V()), width: 0.02 }],
+      busy: false, a: V(), b: V(), u: V(), v: V(), t: 0, dur: 0.7, w: 0.1, arcAt: 0,
+    };
+    scene.add(b.core.mesh, b.halo.mesh, b.spiral[0].mesh, b.spiral[1].mesh, b.arc.mesh);
+    return b;
+  });
   function rail(level) {
     const world = on.world(), { origin, direction } = on.aim(), from = on.muzzle(), m = ARMS.railgun;
     const v = 1000 + 900 * Math.min(level, 1.7), dir = direction.clone(), at = origin.clone(); // m/s: the slug is faster the longer it was charged
@@ -299,27 +317,33 @@ export function makeGuns2(on) {
       end = hit.point.clone();
       if (!hit.piece) { E = 0; break; }
       E = world.hit(hit.piece, hit.point, dir, { E, p: m.m * v, d: m.d });
-      for (let k = 0; k < 6; k++) chip(hit.point, k % 2 ? 0xffffff : TINT.railgun, 0.02, rand(4, 10), rand(0.3, 0.7), 4, 6);
-      sprite(hit.point, { color: TINT.railgun, size: 0.6 + 0.8 * level, grow: 2, life: 0.12, glow: 4, opacity: 0.9 });
+      for (let k = 0; k < 8; k++) chip(hit.point, k % 2 ? 0xffffff : TINT.railgun, 0.025, rand(4, 11), rand(0.3, 0.8), 4, 6);
+      sprite(hit.point, { color: TINT.railgun, size: 1 + 1.2 * level, grow: 2.5, life: 0.2, glow: 5, opacity: 0.9 });
       at.copy(hit.point).addScaledVector(dir, 0.03);
     }
     end ??= origin.clone().addScaledVector(dir, 300);
     const b = next(beams);
-    // the radius of the beam grows with each stage: 0.07, then about 0.19, then 0.3 m
-    Object.assign(b, { busy: true, t: 0, dur: 0.3 + 0.2 * level, w: level > 1 ? 0.07 + (level - 1) * 0.33 : 0.02 + 0.05 * level, k: level });
+    // radius by stage: about 0.15, 0.33 and 0.54 m
+    Object.assign(b, { busy: true, t: 0, dur: 0.6 + 0.1 * level, w: level > 1 ? 0.12 + (level - 1) * 0.6 : 0.05 + 0.1 * level, k: level, arcAt: 0 });
     b.a.copy(from);
     b.b.copy(end);
-    // a blast where the beam ends, bigger with each stage
+    const axis = tmpA.subVectors(end, from).normalize();
+    b.u.crossVectors(axis, Math.abs(axis.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).normalize();
+    b.v.crossVectors(axis, b.u).normalize();
+    // the blast where the beam ends, scaled by the stage
     const tnt = 0.25 + 1.3 * level * level;
     on.explode(end.clone(), tnt);
-    on.fx.burst(end.clone(), 1 + 1.4 * level, TINT.railgun, 0.4, 2);
-    on.fx.shockwave(end.clone().setY(Math.max(0, end.y - 0.3)), 2 + 2.5 * level, TINT.railgun);
-    on.glow(end, 100 + 120 * level, TINT.railgun);
-    on.glow(from, 60 + 60 * level, TINT.railgun);
-    sprite(from, { color: 0xc8f2ff, size: 0.3 + 0.4 * level, grow: 3, life: 0.1, glow: 6, opacity: 1 });
+    on.fx.burst(end.clone(), 1.2 + 1.6 * level, TINT.railgun, 0.7, 2.4);
+    on.fx.shockwave(end.clone().setY(Math.max(0, end.y - 0.3)), 2 + 2.5 * level, TINT.railgun, 0.8);
+    sprite(end, { color: 0xffffff, size: 2.5 + 3 * level, grow: 2.5, life: 0.25, glow: 8, opacity: 1 });
+    sprite(end, { color: TINT.railgun, size: 1.5 + 2 * level, grow: 3, life: 0.5, glow: 4, opacity: 0.8 });
+    on.glow(end, 140 + 160 * level, TINT.railgun);
+    on.glow(from, 30 + 30 * level, TINT.railgun);
+    sprite(from, { color: 0xffffff, size: 0.12 + 0.08 * level, grow: 2.5, life: 0.14, glow: 6, opacity: 1 });
     play('boom', { vol: 1.2 + 0.4 * level, rate: 1.6 - 0.3 * level, wet: 1 });
     play('metal', { vol: 0.7, rate: 2.2, delay: 0.03 });
     sweep(3000, 90, 0.5, 0.5 + 0.2 * level, 'sine');
+    sweep(400, 1800, 0.25, 0.25 + 0.1 * level, 'sine', 0.05); // the crackle as it fades
     rumble(0.6 + 0.3 * level);
     on.shake(0.5 + 0.4 * level);
     on.punch(4 + 4 * level);
@@ -327,12 +351,52 @@ export function makeGuns2(on) {
   function beamStep(b, dt) {
     b.t += dt;
     const k = b.t / b.dur;
-    if (k >= 1) { b.busy = b.halo.visible = b.core.visible = false; return; }
-    const fade = 1 - k, wob = 1 + 0.12 * Math.sin(b.t * 90);
-    place(b.halo, b.a, b.b, b.w * fade * wob);
-    place(b.core, b.a, b.b, b.w * 0.4 * fade * wob);
-    b.halo.material.color.set(TINT.railgun).multiplyScalar((1 + 2 * b.k) * fade);
-    b.core.material.color.setScalar((2 + 3 * b.k) * fade);
+    if (k >= 1) { hideBeam(b); return; }
+    const fade = 1 - k, wob = 1 + 0.15 * Math.sin(b.t * 70), w = b.w * (1 - 0.35 * k) * 1.5;
+    const L = b.line.length;
+    for (let i = 0; i < L; i++) b.line[i].lerpVectors(b.a, b.b, i / (L - 1));
+    b.core.draw([{ points: b.line, width: w * 0.7 * wob, thin: 1 }]);
+    b.halo.draw([{ points: b.line, width: w * wob, thin: 1 }]);
+    // brightness of each band (the shader's power): it fades with the beam and rises with the stage
+    b.core.mesh.material.uniforms.power.value = (3 + 2 * b.k) * fade;
+    b.halo.mesh.material.uniforms.power.value = (1.5 + 1.2 * b.k) * fade;
+    b.spiral[0].mesh.material.uniforms.power.value = (2 + b.k) * fade;
+    b.spiral[1].mesh.material.uniforms.power.value = (2.5 + b.k) * fade;
+    b.arc.mesh.material.uniforms.power.value = (2 + b.k) * fade;
+    // two strands spiralling round the beam, turning as it goes
+    for (let s = 0; s < 2; s++) {
+      const pts = b.helix[s], N = pts.length;
+      for (let i = 0; i < N; i++) {
+        const t = i / (N - 1), th = t * 24 - b.t * 26 + s * Math.PI, r = w * 1.25;
+        pts[i].lerpVectors(b.a, b.b, t).addScaledVector(b.u, Math.cos(th) * r).addScaledVector(b.v, Math.sin(th) * r);
+      }
+      b.spiral[s].draw([{ points: pts, width: w * 0.22, thin: 0.6 }]);
+    }
+    // crackling arcs that jump off the beam, redrawn about 30 times a second
+    if ((b.arcAt -= dt) <= 0) {
+      b.arcAt = 0.03;
+      for (const line of b.arcLines) {
+        const f = rand(0, 0.85);
+        tmpA.lerpVectors(b.a, b.b, f).addScaledVector(b.u, rand(-1.6, 1.6) * w).addScaledVector(b.v, rand(-1.6, 1.6) * w);
+        tmpB.lerpVectors(b.a, b.b, f + 0.12).addScaledVector(b.u, rand(-1.6, 1.6) * w).addScaledVector(b.v, rand(-1.6, 1.6) * w);
+        zig(line.points, tmpA, tmpB, 0.35 * w);
+        line.width = 0.02 + 0.05 * w;
+      }
+      b.arc.draw(b.arcLines);
+    }
+    // rings travel from the muzzle to the blast and grow as they go
+    b.rings.forEach((ring, i) => {
+      const t = (b.t * 3 + i / b.rings.length) % 1;
+      ring.position.lerpVectors(b.a, b.b, t);
+      ring.lookAt(b.b);
+      ring.scale.setScalar(w * (0.6 + 1.4 * t) * fade);
+      ring.visible = true;
+    });
+  }
+  function hideBeam(b) {
+    b.busy = false;
+    for (const x of [b.core, b.halo, b.spiral[0], b.spiral[1], b.arc]) x.mesh.visible = false;
+    for (const r of b.rings) r.visible = false;
   }
 
   return {
@@ -351,15 +415,16 @@ export function makeGuns2(on) {
         on.chip(on.spot(V(0.04, 0.02, -0.05)), 0xd4a24a, 0.008, 2.2, 0.8, 0, 9);
       }
       ageAll(flames, dt);
+      ageAll(cores, dt);
       ageAll(smokes, dt);
       spraying = Math.max(0, spraying - dt);
-      if (spraying > 0 && weapon === 'flamer') loop('wind', 0.5, 0.8 + 0.1 * Math.sin(time * 9));
+      if (spraying > 0 && weapon === 'flamer') loop('wind', 0.9, 0.6);
     },
     /** Another place: nothing of the old one is left. */
     clear() {
-      for (const s of streaks) s.busy = s.outer.visible = s.core.visible = false;
-      for (const b of beams) b.busy = b.halo.visible = b.core.visible = false;
-      for (const p of [...flames.items, ...smokes.items]) p.s.visible = false;
+      for (const s of streaks) s.busy = s.outer.mesh.visible = s.core.mesh.visible = false;
+      for (const b of beams) hideBeam(b);
+      for (const p of [...flames.items, ...cores.items, ...smokes.items]) p.s.visible = false;
       eject = spraying = 0;
     },
   };
