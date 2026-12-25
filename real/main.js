@@ -309,6 +309,12 @@ const magic = createMagic({
   shake: (n) => (trauma = Math.max(trauma, n)),
   flare: (n) => (flare = calm ? 0 : Math.max(flare, n)),
   freeze: (s) => (freeze = calm ? 0 : Math.max(freeze, s)), // the picture stands for a moment
+  /** The point looked at, for what has to be steered. */
+  aim() {
+    ray.setFromCamera(pointer, camera);
+    const hit = world.raycast(ray.ray.origin.clone(), ray.ray.direction.clone(), true);
+    return hit && hit.distance < 55 ? hit.point : ray.ray.origin.clone().addScaledVector(ray.ray.direction, 30);
+  },
   punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)), // and jumps back
 });
 

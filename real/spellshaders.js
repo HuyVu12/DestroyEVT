@@ -252,3 +252,97 @@ export function circleTexture(size = 512) {
   return t;
 }
 export const circleMaterial = (map) => new THREE.MeshBasicMaterial({ map, ...GLOW, side: THREE.DoubleSide });
+
+/** A shaft of light: streaks pour down it, soft towards its edges. For an open cylinder that stands on 0 and is 1 tall. */
+export const columnMaterial = (color) => make(/* glsl */ `
+  varying vec2 vUv;
+  varying float facing;
+  void main() {
+    vUv = uv;
+    vec4 v = modelViewMatrix * vec4(position, 1.0);
+    facing = abs(dot(normalize(normalMatrix * normal), normalize(v.xyz)));
+    gl_Position = projectionMatrix * v;
+  }`, /* glsl */ `
+  uniform float time, power;
+  uniform vec3 color;
+  varying vec2 vUv;
+  varying float facing;
+  void main() {
+    float a = vUv.x * 6.2831;
+    float flow = fbm(vec3(cos(a) * 3.0, sin(a) * 3.0, vUv.y * 9.0 + time * 14.0));
+    float shape = pow(facing, 1.6) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+    gl_FragColor = vec4(color * (0.35 + 1.5 * flow * flow) * shape * power + vec3(0.7) * pow(facing, 12.0) * power, 1.0);
+  }`, { color: new THREE.Color(color) }, { ...GLOW, side: THREE.DoubleSide });
+
+/** A wave: deep blue at the foot, bright where the light shows through, white foam on the crest. */
+export const waterMaterial = () => make(/* glsl */ `
+  uniform float time;
+  varying vec2 vUv;
+  varying vec3 spot;
+  float bump(vec2 p) { return sin(p.x * 31.0 + time * 7.0) * 0.5 + sin(p.x * 13.0 - time * 5.0 + p.y * 9.0); }
+  void main() {
+    vUv = uv;
+    vec3 p = position;
+    p.z += bump(uv) * 0.07 * uv.y;
+    p.y += bump(uv.yx) * 0.05 * uv.y + (sin(uv.x * 23.0 + time * 4.0) * 0.6 + sin(uv.x * 51.0 - time * 6.0) * 0.4) * 0.13 * uv.y * uv.y;
+    spot = (modelMatrix * vec4(p, 1.0)).xyz;
+    gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.0);
+  }`, /* glsl */ `
+  uniform float time, power;
+  varying vec2 vUv;
+  varying vec3 spot;
+  void main() {
+    float ripple = fbm(spot * vec3(1.3, 3.6, 1.3) + vec3(0.0, -time * 6.0, time * 1.5));
+    float foam = smoothstep(0.7, 0.93, vUv.y + (ripple - 0.5) * 0.9) + smoothstep(0.6, 0.8, fbm(spot * vec3(4.0, 0.9, 4.0) - vec3(0.0, time * 2.0, 0.0))) * 0.3 * vUv.y + (1.0 - smoothstep(0.02, 0.16, vUv.y + (ripple - 0.5) * 0.2)) * 0.6;
+    vec3 sea = mix(vec3(0.008, 0.07, 0.13), vec3(0.05, 0.42, 0.52), smoothstep(0.1, 0.85, vUv.y) + (ripple - 0.5) * 0.8);
+    vec3 color = mix(sea, vec3(0.85, 0.95, 1.0), clamp(foam, 0.0, 1.0)) + pow(ripple, 5.0) * 1.2;
+    float side = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+    gl_FragColor = vec4(color, (0.72 + 0.25 * clamp(foam, 0.0, 1.0)) * side * power);
+    #include <colorspace_fragment>
+  }`, {}, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+/** Cracks running out from the middle, on a clear ground. */
+export function crackTexture(size = 512) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d'), R = size / 2;
+  let seed = 17;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.strokeStyle = '#fff';
+  g.lineCap = g.lineJoin = 'round';
+  const run = (x, y, angle, width, length) => {
+    for (let i = 0; i < length && width > 0.6; i++) {
+      const nx = x + Math.cos(angle) * 11, ny = y + Math.sin(angle) * 11;
+      if (Math.hypot(nx - R, ny - R) > R * 0.96) return;
+      g.lineWidth = width;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke();
+      x = nx; y = ny;
+      angle += (random() - 0.5) * 1.5;
+      width *= 0.9;
+      if (random() < 0.14) run(x, y, angle + (random() < 0.5 ? -1 : 1) * (0.6 + random()), width * 0.7, length - i);
+    }
+  };
+  for (let i = 0; i < 9; i++) run(R, R, (i / 9) * Math.PI * 2 + random() * 0.5, 11, 32);
+  const fade = g.createRadialGradient(R, R, R * 0.2, R, R, R);
+  fade.addColorStop(0, '#fff');
+  fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.globalCompositeOperation = 'destination-in';
+  g.fillStyle = fade;
+  g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+
+/** Molten rock running down the flanks of a cone, thickest at the top. */
+export const lavaMaterial = () => make(/* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+  uniform float time, power;
+  varying vec2 vUv;
+  void main() {
+    float a = vUv.x * 6.2831;
+    float flow = fbm(vec3(cos(a) * 4.5, sin(a) * 4.5, vUv.y * 2.4 + time * 0.8));
+    float vein = smoothstep(0.1, 0.0, abs(flow - 0.52)) * smoothstep(0.0, 0.9, vUv.y + 0.25) + smoothstep(0.82, 1.0, vUv.y);
+    gl_FragColor = vec4(vec3(4.0, 1.1, 0.12) * vein * power, 1.0);
+  }`, {}, { ...GLOW, side: THREE.DoubleSide });

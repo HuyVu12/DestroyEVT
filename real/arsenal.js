@@ -17,6 +17,15 @@ const EMBLEMS = {
   storm(g) { for (let i = 0; i < 6; i++) { const w = 0.56 - i * 0.085; g.beginPath(); g.ellipse(Math.sin(i * 1.3) * 0.07, -0.5 + i * 0.2, w, 0.075, 0, 0.5, TAU + 0.1); g.stroke(); } },
   float(g) { for (const [x, y, s] of [[0, -0.32, 0.17], [-0.34, 0.02, 0.12], [0.34, 0.02, 0.12]]) { g.save(); g.translate(x, y); g.rotate(0.6 + x); g.strokeRect(-s, -s, s * 2, s * 2); g.restore(); } for (const x of [-0.3, 0, 0.3]) { g.beginPath(); g.moveTo(x, 0.62); g.lineTo(x, 0.32); g.moveTo(x - 0.09, 0.42); g.lineTo(x, 0.32); g.lineTo(x + 0.09, 0.42); g.stroke(); } },
   shock(g) { g.beginPath(); g.arc(-0.42, 0, 0.12, 0, 7); g.fill(); for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(-0.42, 0, 0.3 + i * 0.22, -0.75, 0.75); g.stroke(); } },
+  ray(g) { g.beginPath(); g.moveTo(-0.13, -0.66); g.lineTo(0.13, -0.66); g.lineTo(0.2, 0.32); g.lineTo(-0.2, 0.32); g.fill(); g.beginPath(); g.ellipse(0, 0.42, 0.56, 0.17, 0, 0, 7); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * 0.34, -0.42); g.lineTo(s * 0.34, 0.08); g.stroke(); } },
+  quake(g) { g.beginPath(); g.moveTo(-0.66, 0.12); g.lineTo(-0.16, 0.12); g.lineTo(0, 0.34); g.lineTo(-0.1, 0.5); g.lineTo(0.04, 0.66); g.moveTo(0, 0.34); g.lineTo(0.18, 0.12); g.lineTo(0.66, 0.12); g.stroke(); for (const [x, h, w] of [[-0.36, 0.42, 0.16], [0.02, 0.7, 0.2], [0.42, 0.34, 0.14]]) { g.beginPath(); g.moveTo(x - w, 0.02); g.lineTo(x, 0.02 - h); g.lineTo(x + w, 0.02); g.fill(); } },
+  wave(g) { g.beginPath(); g.moveTo(-0.66, 0.34); g.bezierCurveTo(-0.3, 0.3, -0.4, -0.55, 0.16, -0.55); g.bezierCurveTo(0.56, -0.55, 0.62, -0.1, 0.34, -0.06); g.bezierCurveTo(0.14, -0.04, 0.12, -0.28, 0.28, -0.28); g.stroke(); g.beginPath(); for (let i = 0; i <= 24; i++) g.lineTo(-0.66 + i * 0.055, 0.5 + Math.sin(i * 0.8) * 0.08); g.stroke(); },
+  dragon(g) { g.beginPath(); for (const [x, y] of [[0.62, -0.18], [0.2, -0.26], [0.1, -0.64], [-0.06, -0.3], [-0.34, -0.6], [-0.3, -0.18], [-0.6, 0.1], [-0.42, 0.5], [0.06, 0.66], [-0.12, 0.34], [0.02, 0.14], [0.3, 0.22], [0.58, 0.14], [0.2, 0.02], [0.62, -0.02]]) g.lineTo(x, y); g.closePath(); g.fill(); g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(0.08, -0.12, 0.07, 0, 7); g.fill(); },
+  giant(g) { g.save(); g.rotate(0.6); g.fillRect(-0.42, -0.62, 0.84, 0.4); g.fillRect(-0.08, -0.22, 0.16, 0.86); g.fillRect(-0.13, 0.54, 0.26, 0.12); g.restore(); for (const a of [-2.6, -2.1, -1.6]) { g.beginPath(); g.moveTo(Math.cos(a) * 0.56, Math.sin(a) * 0.56); g.lineTo(Math.cos(a) * 0.72, Math.sin(a) * 0.72); g.stroke(); } },
+  swords(g) { for (const [x, y, s] of [[0, 0.04, 1], [-0.38, -0.14, 0.72], [0.38, -0.14, 0.72]]) { g.save(); g.translate(x, y); g.scale(s, s); g.beginPath(); g.moveTo(0, 0.64); g.lineTo(-0.11, 0.42); g.lineTo(-0.08, -0.28); g.lineTo(0.08, -0.28); g.lineTo(0.11, 0.42); g.fill(); g.fillRect(-0.24, -0.38, 0.48, 0.1); g.fillRect(-0.05, -0.62, 0.1, 0.24); g.restore(); } },
+  volcano(g) { g.beginPath(); for (const [x, y] of [[-0.66, 0.62], [-0.22, -0.08], [-0.08, 0.06], [0.06, -0.1], [0.22, -0.06], [0.66, 0.62]]) g.lineTo(x, y); g.closePath(); g.fill(); for (const [x, y, r] of [[0, -0.34, 0.11], [-0.34, -0.46, 0.08], [0.36, -0.4, 0.09], [0.12, -0.6, 0.06]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } },
+  nova(g) { g.beginPath(); for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, r = i % 2 ? 0.2 : i % 4 ? 0.46 : 0.68; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); g.beginPath(); g.arc(0, 0, 0.56, 0.5, 1.1); g.stroke(); g.beginPath(); g.arc(0, 0, 0.56, 3.6, 4.2); g.stroke(); },
+  still(g) { g.beginPath(); g.arc(0, 0, 0.62, 0, 7); g.stroke(); g.beginPath(); for (const [x, y] of [[-0.24, -0.34], [0.24, -0.34], [-0.24, 0.34], [0.24, 0.34]]) g.lineTo(x, y); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(-0.3, -0.36); g.lineTo(0.3, -0.36); g.moveTo(-0.3, 0.36); g.lineTo(0.3, 0.36); g.stroke(); },
 };
 /** The same emblem as a picture for the menus. */
 export function emblem(id, color, size = 128) {
@@ -109,7 +118,7 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
       geo.computeVertexNormals();
       return geo;
     };
-    const spread = pagesFor(), open = new THREE.Mesh(sheet(-1, 1, 40), spread[0]);
+    const made = [], spread = (i) => (made[i] ??= pageFor(SPELLS[i], i)), open = new THREE.Mesh(sheet(-1, 1, 40), spread(0));
     tome.add(open);
     for (const s of [-1, 1]) { // cut edges of the pages
       const block = new THREE.PlaneGeometry(1, 1, 20, 1), p = block.attributes.position;
@@ -153,7 +162,7 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
           const k = back > 0 ? turning : 1 - turning;
           leaf.rotation.z = k * Math.PI;
           leaf.position.y = Math.sin(k * Math.PI) * 0.012 + 0.002;
-          if (turning > 0.45) open.material = spread[shown];
+          if (turning > 0.45) open.material = spread(shown);
         }
         const push = since < 0.5 ? Math.sin(Math.min(1, since / 0.28) * Math.PI) : 0, beat = 1 + 0.12 * Math.sin(t * 5), hot = 1 + Math.max(0, 1 - since * 2.5) * 2.5;
         caster.position.set(0.2 - push * 0.05, 0.02 + push * 0.035, 0.02 - push * 0.14);
@@ -169,8 +178,9 @@ export function arsenal({ add, box, tube, hand, under, metals: { gunmetal, blued
       },
     };
   }
-  function pagesFor() {
-    return SPELLS.map((s, i) => { const { map, glow } = pages(s, i); return new THREE.MeshStandardMaterial({ map, color: 0x9a8f80, emissive: s.color, emissiveMap: glow, roughness: 0.92 }); });
+  function pageFor(spell, i) {
+    const { map, glow } = pages(spell, i);
+    return new THREE.MeshStandardMaterial({ map, color: 0x9a8f80, emissive: spell.color, emissiveMap: glow, roughness: 0.92 });
   }
 
   function minigun() {

@@ -72,18 +72,19 @@
   .side { background: rgb(255 255 255 / .09); }
   .side:hover { background: rgb(255 255 255 / .17); }
 
-  .cols { display: grid; grid-template-columns: 1fr 292px; gap: 28px; }
+  .cols { display: grid; grid-template-columns: 1fr 408px; gap: 24px; }
   .cards { display: grid; gap: 8px; }
-  #store-weapons { grid-template-columns: repeat(4, 1fr); }
-  #store-spells { grid-template-columns: repeat(2, 1fr); }
+  #store-weapons { grid-template-columns: repeat(5, 1fr); }
+  #store-spells { grid-template-columns: repeat(4, 1fr); }
   .card { position: relative; display: grid; justify-items: start; align-content: end; padding: 8px 11px 10px; text-align: left; background: #262a30; border-radius: 8px; transition: background .12s; }
   .card:hover { background: #333840; }
   .card img { justify-self: center; width: 100%; height: 72px; object-fit: contain; margin-bottom: 7px; filter: drop-shadow(0 3px 5px rgb(0 0 0 / .4)); }
-  .card b { font-size: 14px; }
-  .card small { font-size: 12px; color: var(--dim); }
+  .card b { font-size: 13px; }
+  .card small { font-size: 11px; line-height: 1.25; color: var(--dim); }
   .card[aria-pressed="true"] { background: #3a3e45; box-shadow: inset 0 0 0 2px var(--amber); }
-  .card.spells { justify-items: center; background: #1c1b23; padding: 10px 6px 11px; }
-  .card.spells img { height: 60px; margin-bottom: 5px; }
+  .card.spells { justify-items: center; align-content: start; background: #1c1b23; padding: 8px 3px 9px; }
+  .card.spells b { font-size: 12px; text-align: center; }
+  .card.spells img { height: 46px; margin-bottom: 4px; }
   .card.spells[aria-pressed="true"] { background: color-mix(in srgb, var(--tone) 13%, #1c1b23); box-shadow: inset 0 0 0 2px var(--tone); }
   .tick:not(:empty) { position: absolute; right: 8px; top: 8px; min-width: 21px; padding: 5px 0; text-align: center; font: 800 11px/1 system-ui, sans-serif; color: #1d1403; background: var(--amber); border-radius: 5px; }
   .card.spells .tick:not(:empty) { background: var(--tone); }
@@ -143,7 +144,6 @@
   @media (max-width: 900px) {
     dialog { padding: 18px 16px 20px; }
     .cols { grid-template-columns: 1fr; gap: 20px; }
-    #store-spells { grid-template-columns: repeat(4, 1fr); }
     #packed { bottom: -20px; }
     #keys { grid-template-columns: repeat(2, 1fr); }
   }
@@ -174,8 +174,11 @@
   @media (max-height: 480px) {
     :root { --low: max(8px, env(safe-area-inset-bottom)); }
     #weapons { display: grid; grid-template-columns: repeat(5, auto); gap: 4px; }
-    .place { width: 56px; height: 38px; }
-    .place img { padding: 4px; }
+    .place { width: 50px; height: 34px; }
+    .place.spells { width: 34px; height: 34px; }
+    .place img { padding: 3px; }
+    .place.spells img { padding: 6px; }
+    #belt { gap: 4px; }
     #open-bag { width: auto; }
     #stick { bottom: 20px; } #fire { bottom: 20px; } #jump { bottom: 112px; } #use { bottom: 66px; }
     #tip { top: calc(50% + 30px); }
@@ -188,8 +191,8 @@
   @media (max-height: 760px) and (min-width: 901px) {
     dialog { padding-top: 18px; }
     dialog header { margin-bottom: 12px; }
-    .card img { height: 58px; margin-bottom: 4px; }
-    .card.spells img { height: 50px; }
+    .card img { height: 46px; margin-bottom: 3px; }
+    .card.spells img { height: 36px; }
     #packed { margin-top: 8px; }
     #keys { margin-top: 18px; }
     #menu footer { margin-top: 18px; }

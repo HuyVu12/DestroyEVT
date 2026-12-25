@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { play, rumble, sweep, loop } from './sound.js';
 import { TOUCH } from './gfx.js';
+import { newSpells } from './magic2.js';
 import { holeMaterial, headMaterial, tailMaterial, domeMaterial, funnelMaterial, moteMaterial, bandMaterial, circleMaterial, circleTexture } from './spellshaders.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -19,6 +20,15 @@ export const SPELLS = [
   { id: 'storm', name: 'Lốc xoáy', color: 0xa9d3b4, every: 1.5 },
   { id: 'float', name: 'Vô trọng lực', color: 0xe26bff, every: 1.5 },
   { id: 'shock', name: 'Sóng xung kích', color: 0xffd970, every: 0.7 },
+  { id: 'ray', name: 'Thiên quang', color: 0xffd27a, every: 1.6 },
+  { id: 'quake', name: 'Động đất', color: 0xc98a4a, every: 1.8 },
+  { id: 'wave', name: 'Sóng thần', color: 0x3fb6e8, every: 1.4 },
+  { id: 'dragon', name: 'Rồng lửa', color: 0xff5530, every: 2 },
+  { id: 'giant', name: 'Búa thần', color: 0xffc22e, every: 1.5 },
+  { id: 'swords', name: 'Mưa kiếm', color: 0x8fe4ff, every: 1.3 },
+  { id: 'volcano', name: 'Núi lửa', color: 0xff6a18, every: 2 },
+  { id: 'nova', name: 'Siêu tân tinh', color: 0xfff0d0, every: 3 },
+  { id: 'still', name: 'Ngưng đọng', color: 0x9fc4ff, every: 1.5 },
 ];
 
 /** A line of up to `most` points drawn as a glowing band. */
@@ -565,6 +575,8 @@ export function createMagic(on) {
       }
     },
   };
+
+  Object.assign(cast, newSpells({ on, add, burst, blow, shockwave, pillar, sigil, headroom, floorBelow, below, replace, comet, wait, start, ringMap, now: () => time }));
 
   const screen = new THREE.Vector2();
   return {

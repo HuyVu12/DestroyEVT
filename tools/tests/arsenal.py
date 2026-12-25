@@ -11,8 +11,13 @@ RUN = """async ([name, spell, seconds]) => {
   await step(seconds * 60); game.hold(false);
   return [W.broken, W.moving.size + W.resting.size];
 }"""
+LEAVE = """async (spell) => {
+  await game.load('house'); game.pick('book'); game.spell(spell); for (let i = 0; i < 30; i++) game.frame(1 / 60);
+  game.fire(); for (let i = 0; i < 75; i++) game.frame(1 / 60);
+  await game.load('computer'); for (let i = 0; i < 30; i++) game.frame(1 / 60);
+}"""
 WEAPONS = [("hammer", 2), ("pistol", 1), ("rifle", 1), ("shotgun", 1), ("bazooka", 3), ("grenade", 5), ("minigun", 2), ("launcher", 3), ("laser", 2), ("charge", 6), ("chainsaw", 3)]
-half = int(sys.argv[3]) if len(sys.argv) > 3 else None  # 0 or 1: only one half, to run both at once
+part, of = map(int, (sys.argv[3] if len(sys.argv) > 3 else "0/1").split("/"))  # "1/4": only the second quarter, to run all four at once
 with sync_playwright() as p:
     if os.path.exists("/opt/pw-browsers/chromium"): CHROME["executable_path"] = "/opt/pw-browsers/chromium"
     b = p.chromium.launch(**CHROME)
@@ -23,9 +28,11 @@ with sync_playwright() as p:
     pg.evaluate("game.renderer.setAnimationLoop(null); game.composer.render = () => {}")
     jobs = [(w, None, s) for w, s in WEAPONS] + [("book", i, 6) for i in range(pg.evaluate("document.querySelectorAll('#store-spells .card').length"))]
     weak = []
-    for j in jobs if half is None else jobs[half::2]:
+    for j in jobs[part::of]:
         broken, loose = pg.evaluate(RUN, list(j))
         print(j[0], "" if j[1] is None else j[1], "broken", broken, "loose", loose, flush=True)
         if broken + loose == 0: weak.append(j)
+        if j[0] == "book":  # leave for another place in the middle of it: nothing may go on, nothing may fail
+            pg.evaluate(LEAVE, j[1])
     print("no effect:", weak, "errors:", errors, flush=True)
     os._exit(1 if weak or errors else 0)
