@@ -10,19 +10,19 @@ export function rocket() {
   const polar = (r, a, y) => [Math.cos(a) * r, y, Math.sin(a) * r];
 
   /** A profile [[r, y], ...] turned around the vertical through (x, z). One convex solid for the physics. */
-  const turned = (m, x, z, profile, { from = 0, to = TAU, seg = 24, skin, closed, ...extra } = {}) => {
+  const turned = (m, x, z, profile, { from = 0, to = TAU, seg = 24, skin, inside, turns, closed, ...extra } = {}) => {
     const steps = to - from < 6 ? 2 : 10, pts = [];
     for (let i = 0; i <= steps; i++) for (const [r, y] of profile) { const [px, , pz] = polar(Math.max(r, 0.004), from + ((to - from) * i) / steps, 0); pts.push([tidy(x + px), y, tidy(z + pz)]); }
     const part = hull(m, pts, extra);
     part.pts = part.pts.map((q) => q.map(tidy));
     // the drawn copy hangs on the same centre
-    part.look = { lathe: profile.map(([r, y]) => [r, tidy(y - part.p[1])]), from, to, seg, closed, o: [tidy(x - part.p[0]), 0, tidy(z - part.p[2])], ...(skin && { skin: [skin[0] - part.p[1], skin[1]] }) };
+    part.look = { lathe: profile.map(([r, y]) => [r, tidy(y - part.p[1])]), from, to, seg, closed, o: [tidy(x - part.p[0]), 0, tidy(z - part.p[2])], ...(turns && { turns }), ...(skin && { skin: [tidy(skin[0] - part.p[1]), skin[1]] }), ...(inside && { inside: [tidy(inside[0] - part.p[1]), ...inside.slice(1)] }) };
     return part;
   };
   /** A curved panel ring: `n` sheets of thickness `t`. */
   const ring = (m, y0, y1, r0, r1, t, n, extra = {}) => {
     for (let i = 0; i < n; i++)
-      turned(m, 0, 0, [[r0 - t, y0], [r0, y0], [r1, y1], [Math.max(r1 - t, 0.02), y1]], { from: (i / n) * TAU, to: ((i + 1) / n) * TAU, seg: Math.max(2, Math.round(72 / n)), closed: true, ...extra });
+      turned(m, 0, 0, [[r0 - t, y0], [r0, y0], [r1, y1], [Math.max(r1 - t, 0.02), y1]], { from: (i / n) * TAU, to: ((i + 1) / n) * TAU, seg: Math.max(2, Math.round(72 / n)), closed: true, ...(m === 'rocketSkin' && { inside: [y0, y1 - y0, 58.3 / 60, 59.8 / 60] }), ...extra });
   };
   /** One breakable box that is drawn as many small pieces. `make` receives a fresh kit in the box's own frame. */
   const cluster = (m, x, y, z, w, h, d, make, extra) => {
@@ -86,7 +86,7 @@ export function rocket() {
     turned('nozzle', x, z, [...bell, ...bell.map(([r, y]) => [r - 0.018, y]).reverse()], { seg: 28, closed: true });
     turned('copper', x, z, [[0.12, 3.86], [0.2, 3.94], [0.21, 4.18], [0.24, 4.2], [0.24, 4.27], [0.17, 4.3], [0.17, 4.42], [0.1, 4.45]], { seg: 20 });
     turned('steelDark', x, z, [[0.33, 3.42], [0.39, 3.45], [0.4, 3.5], [0.36, 3.54], [0.31, 3.52]], { seg: 28, closed: true }); // coolant ring
-    cluster('steel', x + Math.cos(out) * 0.3, 4.12, z + Math.sin(out) * 0.3, 0.3, 0.66, 0.5, ({ cyl: c, bar }) => {
+    cluster('braid', x + Math.cos(out) * 0.3, 4.12, z + Math.sin(out) * 0.3, 0.3, 0.66, 0.5, ({ cyl: c, bar }) => {
       c(0.03, 0.05, 0, 0.1, 0.42, 'y', 12); c(0.03, 0.29, 0, 0.065, 0.1, 'y', 10); c(0.03, -0.2, 0, 0.07, 0.1, 'y', 10);
       bar([0.03, -0.24, 0], [-0.1, -0.3, 0.2], 0.035); bar([0.03, 0.1, 0], [-0.13, 0.16, -0.2], 0.03); bar([-0.1, -0.3, 0.2], [-0.13, 0.3, 0.22], 0.022);
       for (const s of [-1, 1]) bar([0.1, -0.31, s * 0.12], [0.06, 0.32, s * 0.2], 0.018);
@@ -95,40 +95,69 @@ export function rocket() {
   turned('scorched', 0, 0, [[0.01, 4.46], [2.02, 4.46], [2.02, 4.62], [0.01, 4.62]], { seg: 48 });
 
   // ---------- body ----------
+  /** T-section of a stiffening frame against the skin at radius r. */
+  const frame = (r, y) => [[r - 0.13, y - 0.012], [r - 0.012, y - 0.012], [r - 0.012, y - 0.06], [r, y - 0.06], [r, y + 0.06], [r - 0.012, y + 0.06], [r - 0.012, y + 0.012], [r - 0.13, y + 0.012]];
   for (let k = 0; k < RINGS; k++) {
     const y = BASE + k * RING;
     ring(k === 15 || k === 16 ? 'carbon' : 'rocketSkin', y, y + RING, R, R, 0.1, N, { bear: 'hull', band: k, skin: SKIN });
-    if (k % 2) ring('primer', y - 0.09, y + 0.09, R - 0.1, R - 0.1, 0.14, 6);
+    if (k % 2) for (let i = 0; i < 6; i++) turned('alloy', 0, 0, frame(R - 0.1, y), { from: (i / 6) * TAU, to: ((i + 1) / 6) * TAU, seg: 12, closed: true, inner: true });
     for (const [a, w] of [[0.62, 0.3], [3.93, 0.2]]) { // cable and feed line covers
       const [x, , z] = polar(R + 0.06, a, 0);
       box('white', x, y + RING / 2, z, 0.16, RING - 0.004, w, { r: [0, -a, 0], round: 0.06 });
     }
   }
   const top = BASE + RINGS * RING;
-  // tanks with domed ends behind the skin
-  const tank = (from, to, m) => {
-    const n = Math.round((to - from) / 2), h = (to - from) / n;
-    for (let k = 0; k < n; k++) {
-      const y = from + k * h, line = [];
-      if (k === 0) for (const t of [0, 0.35, 0.65, 0.88]) line.push([1.95 * Math.sin((t * PI) / 2) || 0.01, y + 0.62 - 0.62 * Math.cos((t * PI) / 2)]);
-      line.push([1.95, y + (k ? 0 : 0.62)], [1.95, y + h - (k === n - 1 ? 0.62 : 0.01)]);
-      if (k === n - 1) for (const t of [0.88, 0.65, 0.35, 0]) line.push([1.95 * Math.sin((t * PI) / 2) || 0.01, y + h - 0.62 + 0.62 * Math.cos((t * PI) / 2)]);
-      turned(m, 0, 0, line, { seg: 36, fuel: true });
-    }
+  // ---------- inside: thin welded tanks between ring frames ----------
+  const T = 1.94, DOME = 1.05;
+  const dome = (y, up) => { // an elliptic end cap, `up` or down
+    const line = [];
+    for (let i = 0; i <= 8; i++) { const t = (i / 8) * (PI / 2); line.push([Math.max(0.01, T * Math.cos(t)), y + up * DOME * Math.sin(t)]); }
+    const inner = line.map(([r, v]) => [Math.max(0.005, r - 0.03), v - up * 0.03]).reverse();
+    turned('dome', 0, 0, up > 0 ? [...line, ...inner] : [...line, ...inner].reverse(), { seg: 40, closed: true, fuel: true, inner: true });
   };
-  tank(BASE + 0.1, BASE + 12.1, 'primer'); tank(BASE + 12.12, BASE + 29.4, 'tankSkin');
-  tank(BASE + 34.2, BASE + 40.2, 'primer'); tank(BASE + 40.22, BASE + 45.6, 'tankSkin');
+  const tank = (from, to) => {
+    const n = Math.round((to - from) / 2.4), h = (to - from) / n;
+    for (let k = 0; k < n; k++) for (let i = 0; i < 3; i++) {
+      const y = from + k * h, turn = (k % 2) * (PI / 3); // seams are staggered, as on a real one
+      turned('tankSkin', 0, 0, [[T - 0.03, y], [T, y], [T, y + h], [T - 0.03, y + h]], { from: turn + (i / 3) * TAU, to: turn + ((i + 1) / 3) * TAU, seg: 14, closed: true, turns: 9, skin: [y, h * 2], inside: [y, h, 0.5, 1], fuel: true, inner: true });
+    }
+    dome(from, -1); dome(to, 1);
+  };
+  tank(BASE + 1.4, BASE + 8.6); // kerosene
+  tank(BASE + 12.6, BASE + 27); // oxygen
+  tank(BASE + 35.4, BASE + 38.2); tank(BASE + 41, BASE + 44.4);
+  // the oxygen line runs down through the kerosene tank to the engines
+  for (let k = 0; k < 4; k++) cyl('braid', 0, BASE + 0.35 + (k + 0.5) * 2.8, 0, 0.17, 2.79, 'y', 16, { inner: true });
+  for (let k = 0; k < 4; k++) turned('alloy', 0, 0, [[0.17, BASE + 0.3 + k * 2.8], [0.25, BASE + 0.3 + k * 2.8], [0.25, BASE + 0.38 + k * 2.8], [0.17, BASE + 0.38 + k * 2.8]], { seg: 20, closed: true, inner: true });
+  // floors of radial beams carry the engine of the upper stage and the payload
+  for (const y of [BASE + 10.2, BASE + 29.75, BASE + 39.7, top - 0.2]) {
+    cluster('alloy', 0, y, 0, 4.1, 0.3, 4.1, ({ box: b }) => {
+      b(0, 0.13, 0, 0.9, 0.04, 0.9);
+      for (let i = 0; i < 4; i++) for (const [dy, w, h] of [[0.13, 0.16, 0.03], [0, 0.03, 0.26], [-0.13, 0.16, 0.03]]) b(0, dy, 0, 4.1, h, w, { r: [0, (i * PI) / 4, 0] });
+    }, { inner: true });
+    // round these floors: pressure bottles, avionics, wiring
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + 0.26, [x, , z] = polar(1.45, a, 0);
+      if (i % 2) turned('bottle', x, z, Array.from({ length: 11 }, (_, t) => { const q = (t / 10) * PI - PI / 2; return [Math.max(0.01, 0.3 * Math.cos(q)), y + 0.49 + 0.34 * Math.sin(q)]; }), { seg: 24, inner: true });
+      else cluster('avionics', x, y + 0.34, z, 0.5, 0.38, 0.4, ({ box: b, cyl: c }) => { b(0, 0, 0, 0.5, 0.34, 0.36); for (let t = 0; t < 7; t++) b(-0.21 + t * 0.07, 0.18, 0, 0.012, 0.03, 0.34); for (const t of [-0.15, 0, 0.15]) c(t, 0, 0.19, 0.03, 0.04, 'z', 10); }, { r: [0, -a, 0], inner: true });
+    }
+  }
+  // cable looms and pressure lines in the gap between tank and skin
+  for (const [a, m, r] of [[0.9, 'rubber', 0.028], [2.2, 'copper', 0.018], [3.4, 'rubber', 0.028], [5.2, 'steel', 0.022]]) for (let k = 0; k < 11; k++) {
+    if (k === 7) continue; // the interstage is empty
+    const y = BASE + 0.4 + k * 4;
+    hose(m, [0, 1, 2, 3].map((t) => polar(2.02, a + [0, 0.012, -0.012, 0][t], y + t * 1.333)), r, { inner: true });
+  }
   // second-stage engine inside the interstage
   turned('nozzle', 0, 0, [[1.25, BASE + 30.2], [1.1, BASE + 31], [0.8, BASE + 32], [0.4, BASE + 32.9], [0.2, BASE + 33.3]], { seg: 32 });
-  turned('copper', 0, 0, [[0.2, BASE + 33.3], [0.3, BASE + 33.5], [0.3, BASE + 34], [0.12, BASE + 34.25]], { seg: 20 });
-  for (const y of [BASE + 29.75, top - 0.2]) turned('primer', 0, 0, [[0.01, y - 0.18], [2.09, y - 0.18], [2.09, y + 0.18], [0.01, y + 0.18]], { seg: 36 });
+  turned('copper', 0, 0, [[0.2, BASE + 33.3], [0.3, BASE + 33.5], [0.3, BASE + 34], [0.12, BASE + 34.4]], { seg: 20 });
 
   // payload fairing: adapter cone, barrel, ogive
   const shape = [[R, 0], [WIDE, 1.4], [WIDE, 3.4], [WIDE, 5.4], [2.62, 7], [2.3, 8.5], [1.78, 9.9], [1.1, 11], [0.42, 11.65]];
   for (let i = 0; i < shape.length - 1; i++) ring('rocketSkin', top + shape[i][1], top + shape[i + 1][1], shape[i][0], shape[i + 1][0], 0.07, i > 5 ? 9 : N, { skin: SKIN });
   turned('rocketSkin', 0, 0, [[0.43, top + 11.64], [0.36, top + 11.72], [0.22, top + 11.8], [0.01, top + 11.84]], { seg: 24, skin: SKIN });
   // the satellite nobody sees until the fairing cracks
-  turned('primer', 0, 0, [[1.2, top - 0.02], [0.8, top + 1.2], [0.01, top + 1.2]], { seg: 24 });
+  turned('alloy', 0, 0, [[1.2, top - 0.02], [0.8, top + 1.2], [0.01, top + 1.2]], { seg: 24 });
   box('foil', 0, top + 2.75, 0, 1.9, 3.1, 1.9);
   for (const s of [-1, 1]) for (let k = 0; k < 3; k++) box('solar', s * (0.98 + k * 0.06), top + 2.75, 0, 0.05, 2.8, 1.7);
   turned('white', 0, 0, [[0.12, top + 4.3], [0.5, top + 4.45], [0.95, top + 4.85], [0.97, top + 4.88], [0.45, top + 4.52], [0.02, top + 4.42]], { seg: 28 });
@@ -146,7 +175,7 @@ export function rocket() {
       for (const y of [-0.92, 0.92]) g(0, y, 0, 0.2, 0.05, 1.5);
     }, { r: [0, -b, 0] });
     lattice.look.group.push(...finBlades());
-    box('steelDark', ...polar(R + 0.12, b, BASE + 29.75), 0.24, 0.36, 0.7, { r: [0, -b, 0] });
+    box('titan', ...polar(R + 0.12, b, BASE + 29.75), 0.24, 0.36, 0.7, { r: [0, -b, 0] });
     cluster('white', ...polar(R + 0.12, b + 0.45, BASE + 29.6), 0.24, 0.7, 0.5, ({ box: g, cyl: c }) => { g(0, 0, 0, 0.22, 0.7, 0.5); for (const s of [-0.13, 0.13]) c(0.12, 0.18, s, 0.05, 0.04, 'x', 10); }, { r: [0, -(b + 0.45), 0] }); // cold gas thrusters
   }
 
@@ -244,7 +273,7 @@ export function rocket() {
   return {
     parts, scale: 1, spawn: { x: 15, z: 30, aimY: 22 }, shadow: 45,
     vents: [[...polar(R + 0.2, 1.4, BASE + 28)], [...polar(R + 0.2, 1.1, BASE + 45)], [5.2, PAD + 2.1, -9]],
-    supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 2.5 }, tower: { x: gx, z: 0, reach: 2.6, safety: 4 }, water: { x: wx, z: wz, reach: 3.2, safety: 4 } },
+    supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 4.5, core: 3.3, barrel: 9 }, tower: { x: gx, z: 0, reach: 2.6, safety: 4, core: 2.6, barrel: 9 }, water: { x: wx, z: wz, reach: 3.2, safety: 4, core: 3.2, barrel: 9 } },
   };
 }
 

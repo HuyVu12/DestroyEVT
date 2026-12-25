@@ -140,6 +140,7 @@ export class World {
     this.sleepers = new Map(); // collider handle -> object
     this.tick = 0;
     this.names = 0;
+    this.barrels = new Set(); // lengths of a tower or rocket that fall as one
     this.stances = new Map(); // owner -> how a car that lost wheels stands
     this.tangled = new Map(); // pair of pieces -> last tick they were inside each other, or -1 once they came apart
     this.events = new RAPIER.EventQueue(true); // Rapier only asks the hooks when it also has somewhere to put events
@@ -300,9 +301,8 @@ export class World {
     piece.colliders = [];
   }
 
-  /** Make a standing part fall. */
-  detach(piece) {
-    if (!piece.standing) return;
+  /** Take a standing part out of the structure; it still needs a body. */
+  loosen(piece) {
     piece.standing = false;
     if (!piece.part.free) this.wrecked(piece); // a chair that was only pushed is not broken
     this.dirty = true;
@@ -312,11 +312,21 @@ export class World {
     this.fx.undecal(piece);
     this.fx.left?.(piece);
     this.removeCollider(piece);
+    if (piece.part.loose && piece.solid) piece.mesh.material = piece.part.loose; // it leaves the light that was baked for this spot
+  }
+
+  /** Make a standing part, or one that falls as part of a section, move on its own. */
+  detach(piece) {
+    if (piece.barrel) return this.breakUp(piece.barrel);
+    if (!piece.standing) return;
+    this.loosen(piece);
+    this.embody(piece);
+  }
+  embody(piece) {
     piece.body = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic().setTranslation(piece.pos.x, piece.pos.y, piece.pos.z).setRotation(piece.quat).setLinearDamping(0.05).setAngularDamping(0.3),
     );
     this.addCollider(piece);
-    if (piece.part.loose && piece.solid) piece.mesh.material = piece.part.loose; // it leaves the light that was baked for this spot
     piece.born = this.time;
     piece.limit = 3;
     piece.prevSpeed = 0;
@@ -498,7 +508,7 @@ export class World {
     let count = 0;
     for (const { look, geometry, pts, c } of shards) {
       const offset = v3(c).applyQuaternion(quat);
-      const shard = { part: { ...piece.part, look }, owner: piece.owner, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, mass: (piece.mass * span(pts)) / sum, colliders: [] };
+      const shard = { part: Object.assign(Object.create(piece.part), { look }), owner: piece.owner, mat: piece.mat, gen: piece.gen + 1, standing: false, pos: pos.clone().add(offset), quat: quat.clone(), pts, mass: (piece.mass * span(pts)) / sum, colliders: [] };
       if (!this.launch(shard, piece, offset, velocity, burst)) { geometry.dispose(); continue; }
       const open = look.lathe && !look.closed; // a torn shell shows its inside
       if (open && !def.both) def.both = Object.assign(def.material.clone(), { side: THREE.DoubleSide });
@@ -610,6 +620,7 @@ export class World {
    */
   hit(piece, at, dir, { E, p, d }) {
     if (piece.gone) return E;
+    if (piece.barrel) this.breakUp(piece.barrel);
     const def = MATERIALS[piece.mat], brittle = def.tough < 1000;
     this.measure(piece);
     let absorbed = E, left = 0;
@@ -677,6 +688,7 @@ export class World {
       if (piece && (!only || piece.owner === only)) found.add(piece);
       return true;
     });
+    for (const piece of found) if (piece.barrel) this.breakUp(piece.barrel);
     const waves = [];
     for (const piece of found) {
       let near = Infinity, spot = null;
@@ -730,20 +742,118 @@ export class World {
     }
   }
 
+  /** A length of a tall structure that falls as one rigid body until it hits something. */
+  makeBarrel(pieces, below, pivot, spin) {
+    const c = pieces.reduce((n, p) => n.add(p.pos), new THREE.Vector3()).multiplyScalar(1 / pieces.length), v = spin.clone().cross(c.clone().sub(pivot));
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(c.x, c.y, c.z).setLinvel(v.x, v.y, v.z).setAngvel(spin).setCanSleep(true));
+    const barrel = { body, pieces, speed: v, spin, born: this.time };
+    for (const p of pieces) {
+      this.loosen(p);
+      p.barrel = barrel;
+      p.seat = p.pos.clone().sub(c);
+      p.turn = p.quat.clone();
+      if (p.part.inner) continue; // wrapped in the shell, which does the touching
+      for (const desc of this.colliderDescs(p)) {
+        const collider = this.world.createCollider(desc.setTranslation(p.seat.x, p.seat.y, p.seat.z).setRotation(p.quat), body);
+        p.colliders.push(collider);
+        this.byCollider.set(collider.handle, p);
+      }
+    }
+    if (below) {
+      const lift = (below.body.translation().y + c.y) / 2, one = { x: 0, y: 0, z: 0, w: 1 }, at = below.body.translation();
+      const joint = this.world.createImpulseJoint(RAPIER.JointData.fixed({ x: 0, y: lift - at.y, z: 0 }, one, { x: at.x - c.x, y: lift - c.y, z: at.z - c.z }, one), below.body, body, true);
+      joint.setContactsEnabled(false);
+    }
+    this.barrels.add(barrel);
+    return barrel;
+  }
+
+  /** The rivets give: from now on every sheet flies on its own. */
+  breakUp(barrel) {
+    if (!this.barrels.delete(barrel)) return;
+    const { body, pieces } = barrel, c = body.translation(), v = new THREE.Vector3().copy(barrel.speed), w = new THREE.Vector3().copy(body.angvel());
+    for (const p of pieces) for (const collider of p.colliders) this.byCollider.delete(collider.handle);
+    this.world.removeRigidBody(body); // takes its colliders and joints along
+    for (const p of pieces) {
+      p.colliders = [];
+      p.barrel = null;
+      const speed = w.clone().cross(p.pos.clone().sub(c)).add(v).multiplyScalar(rand(0.45, 0.8)).clampLength(0, 22);
+      this.embody(p);
+      p.body.setLinvel(speed, true);
+      p.body.setAngvel({ x: w.x + rand(-1, 1), y: w.y + rand(-1, 1), z: w.z + rand(-1, 1) }, true);
+      p.prevSpeed = speed.length();
+      p.limit = p.prevSpeed + 2;
+    }
+  }
+
+  /** Move the barrels' parts along; what hits hard enough comes apart, one barrel per step. */
+  followBarrels(m, one) {
+    let burst = null, worst = 4;
+    for (const b of this.barrels) {
+      if (b.body.isSleeping()) continue;
+      const v = new THREE.Vector3().copy(b.body.linvel()), t = b.body.translation(), q = new THREE.Quaternion().copy(b.body.rotation());
+      const jolt = b.speed.clone().setY(b.speed.y - GRAVITY * STEP).distanceTo(v);
+      if (this.time - b.born < 0.7) { // still interlocked with the stump: it leans out, it is not shot out
+        if (jolt > 1) { v.copy(b.speed); b.body.setLinvel(v, true); b.body.setAngvel(b.spin, true); }
+        b.speed.copy(v);
+      } else if (jolt > worst) { worst = jolt; burst = b; } else b.speed.copy(v);
+      for (const p of b.pieces) {
+        p.pos.copy(p.seat).applyQuaternion(q).add(t);
+        p.quat.copy(q).multiply(p.turn);
+        if (p.mesh) { p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.quat); } else p.batch.setMatrixAt(p.id, m.compose(p.pos, p.quat, one));
+      }
+    }
+    if (!burst) return;
+    // what it fell on takes the blow
+    const struck = new Set(), mass = burst.body.mass();
+    let asleep = null;
+    for (const p of burst.pieces) for (const c of p.colliders) this.world.contactPairsWith(c, (o) => {
+      asleep ??= this.sleepers.get(o.handle);
+      const other = this.byCollider.get(o.handle);
+      if (other && !other.barrel && struck.size < 14) struck.add(other);
+    });
+    const at = burst.pieces.reduce((a, p) => (p.pos.y < a.pos.y ? p : a)).pos.clone(), dir = burst.speed.clone().normalize();
+    if (asleep) { this.rouse(asleep); this.later.push({ object: asleep, at, tnt: 2.5, d: 0 }); }
+    for (const p of struck) if (!p.gone && !p.barrel) this.hit(p, p.pos.clone(), dir, { E: Math.min(4e5, 0.1 * mass * worst * worst) / struck.size, p: Math.min(3e4, mass * worst * 0.2) / struck.size });
+    this.breakUp(burst);
+    this.fx.collapse();
+    for (let i = 0; i < 4; i++) this.fx.dust(at.clone().add(new THREE.Vector3(rand(-3, 3), 0.3, rand(-3, 3))), MATERIALS.concrete, 2);
+    const fuel = burst.pieces.find((p) => p.part.fuel);
+    if (fuel) this.fx.fuel?.(fuel.pos);
+  }
+
+  /** Something is still on the move, so shadows have to follow. */
+  get stirring() {
+    if (this.moving.size) return true;
+    for (const b of this.barrels) if (!b.body.isSleeping()) return true;
+    return false;
+  }
+
   /** Tall structures give way when one level loses too much of what carries it. */
   collapse() {
     for (const level of weakLevels(this.parts, this.supports, (i) => this.pieces[i].standing)) {
       let fell = 0;
+      const lengths = new Map();
       for (const piece of this.pieces) {
         if (!piece.standing || piece.pos.y < level.y - 0.01 || (level.owner && piece.owner !== level.owner)) continue;
         if (Math.hypot(piece.pos.x - level.x, piece.pos.z - level.z) > level.reach) continue;
+        if (level.barrel && Math.hypot(piece.pos.x - level.x, piece.pos.z - level.z) < level.core) {
+          const k = Math.floor((piece.pos.y - level.y) / level.barrel);
+          if (!lengths.has(k)) lengths.set(k, []);
+          lengths.get(k).push(piece);
+          continue;
+        }
         const speed = Math.min(6, 0.3 + (piece.pos.y - level.y) * 0.12);
         this.detach(piece);
         piece.body.setLinvel({ x: level.lean[0] * speed, y: 0, z: level.lean[1] * speed }, true);
         piece.limit = speed + 3;
         fell++;
       }
-      if (fell > 20) this.fx.collapse();
+      // it tips over the edge that still stands
+      const pivot = new THREE.Vector3(level.x, level.y, level.z), spin = new THREE.Vector3(level.lean[1], 0, -level.lean[0]).multiplyScalar(0.22);
+      let last = null;
+      for (const [, list] of [...lengths].sort((a, b) => a[0] - b[0])) last = this.makeBarrel(list, last, pivot, spin);
+      if (fell > 20 || last) this.fx.collapse();
     }
   }
 
@@ -794,7 +904,7 @@ export class World {
   /** What the hand can lift: loose or merely standing things up to 25 kg. */
   grabbable(hit) {
     const p = hit?.piece;
-    if (!p || p.gone || hit.distance > 2.6) return null;
+    if (!p || p.gone || p.barrel || hit.distance > 2.6) return null;
     this.measure(p);
     return p.mass <= 25 && Math.max(...p.ext) < 1.6 && (!p.standing || p.part.free) ? p : null;
   }
@@ -917,6 +1027,7 @@ export class World {
 
     const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
     const landed = [];
+    this.followBarrels(m, one);
     for (const piece of this.moving) {
       const body = piece.body;
       if (body.isSleeping()) { this.freeze(piece); continue; }

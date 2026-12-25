@@ -1030,7 +1030,7 @@ function frame() {
   // shadows of things at rest do not change; one more pass after the last one settles
   const stir = world.moving.size + world.broken * 1e4;
   // moving shadows are redrawn every other frame, which nobody sees and which halves their cost
-  if (stir !== shadowState || world.moving.size) shadowDue = true;
+  if (stir !== shadowState || world.stirring) shadowDue = true;
   renderer.shadowMap.needsUpdate = shadowDue && (frames = (frames + 1) % gfx.every) === 0;
   if (renderer.shadowMap.needsUpdate) shadowDue = false;
   shadowState = stir;
