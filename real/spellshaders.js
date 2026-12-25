@@ -172,10 +172,29 @@ export const flameMaterial = (hex) => make(/* glsl */ `
   void main() {
     float a = at.x + at.y * 6.0 - time * 7.0 / (0.4 + at.y);
     float n = fbm(vec3(cos(a) * 2.2, at.y * tall * 0.6 - time * 2.4, sin(a) * 2.2));
-    float tongue = smoothstep(0.3, 0.75, n) * smoothstep(0.0, 0.45, edge) * smoothstep(1.0, 0.7, at.y) * smoothstep(0.0, 0.08, at.y);
-    vec3 hot = mix(color, vec3(1.0, 0.95, 0.7), smoothstep(0.55, 0.95, n) * (1.0 - at.y * 0.6));
-    gl_FragColor = vec4(hot * (0.5 + 1.4 * n) * power, tongue * power);
-  }`, { wide: 3, tall: 14, color: new THREE.Color(hex) }, { ...GLOW, side: THREE.DoubleSide });
+    float tongue = smoothstep(0.26, 0.62, n) * smoothstep(0.0, 0.35, edge) * smoothstep(1.0, 0.72, at.y) * smoothstep(0.0, 0.06, at.y);
+    float core = smoothstep(0.55, 0.9, n) * (1.0 - at.y * 0.6);
+    vec3 fire = mix(color, vec3(1.0, 0.82, 0.25), core * 0.85); // saturated orange-red, a yellow heart where it is thickest
+    gl_FragColor = vec4(fire * (0.45 + 0.9 * n) * power, tongue * power);
+  }`, { wide: 3, tall: 14, color: new THREE.Color(hex) }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+/** A churning sheet of dense cloud seen from below: dark green where it is thick, lime at the turning edges. */
+export const cloudSheetMaterial = (hex) => make(/* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`, /* glsl */ `
+  uniform float time, power;
+  uniform vec3 color;
+  varying vec2 vUv;
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    float ang = atan(p.y, p.x) + time * 0.3 * (0.4 + r);
+    vec2 q = vec2(cos(ang), sin(ang)) * r;
+    float n = fbm(vec3(q * 2.2, time * 0.5)) * 0.7 + fbm(vec3(q * 5.0 + 3.1, time * 1.1)) * 0.3;
+    float a = smoothstep(0.4, 0.68, n) * (1.0 - smoothstep(0.62, 1.0, r));
+    vec3 c = mix(color * 0.2, color, smoothstep(0.42, 0.75, n)) + vec3(0.45, 0.9, 0.2) * smoothstep(0.7, 0.92, n) * 0.35;
+    gl_FragColor = vec4(c * power, a * power);
+  }`, { color: new THREE.Color(hex) }, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
 
 /** Motes that follow a path of their own: 0 spiral inwards, 1 whirl up, 2 rise slowly, 3 cold mist rolling out. */
 export const moteMaterial = (mode, color, size, soft = false) => make(/* glsl */ `

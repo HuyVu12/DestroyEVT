@@ -1,8 +1,9 @@
 // The third half of the spell book: a giant of rock, a tornado of fire, acid rain and the bomb. Shapes are made once and reused, like magic2.
 // Every spell has layers of sound (windup, travel, impact, tail), a shake and a flash scaled by its charge, and at most three big flashes a second.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { play, rumble, sweep, loop } from './sound.js';
-import { flameMaterial, moteMaterial, crackTexture } from './spellshaders.js';
+import { flameMaterial, moteMaterial, crackTexture, funnelMaterial, cloudSheetMaterial } from './spellshaders.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -34,25 +35,44 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
   }
   const cracks = crackTexture();
   cracks.wrapS = cracks.wrapT = THREE.RepeatWrapping;
-  const rock = new THREE.MeshStandardMaterial({ color: 0x6e655b, roughness: 0.96, flatShading: true, emissive: 0xff5a18, emissiveMap: cracks, emissiveIntensity: 1.6 });
+  const rock = new THREE.MeshStandardMaterial({ color: 0x3f3832, roughness: 0.94, flatShading: true, emissive: 0xff4a10, emissiveMap: cracks, emissiveIntensity: 2.2 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa030).multiplyScalar(4) });
   const golem = add(new THREE.Group());
   const body = new THREE.Group();
   golem.add(body);
-  const parts = [];
-  const piece = (parent, sx, sy, sz, x, y, z) => { const m = new THREE.Mesh(stone, rock); m.scale.set(sx, sy, sz); m.position.set(x, y, z); parent.add(m); parts.push(m); return m; };
-  piece(body, 1.25, 1.5, 0.95, 0, 3.1, 0); // torso
-  piece(body, 0.62, 0.6, 0.6, 0, 4.85, 0.1); // head
-  piece(body, 1.05, 0.55, 0.85, 0, 1.95, 0); // hips
   const hinge = (x, y) => { const g = new THREE.Group(); g.position.set(x, y, 0); body.add(g); return g; };
-  // arms hang from the shoulder: child 0 the upper arm, child 1 the fist
-  const arms = [-1, 1].map((s) => { const g = hinge(s * 1.6, 3.9); piece(g, 0.5, 1.2, 0.5, 0, -1.1, 0); piece(g, 0.72, 0.66, 0.72, 0, -2.55, 0.15); return g; });
-  // legs: child 0 the thigh, child 1 the foot
-  const legs = [-1, 1].map((s) => { const g = hinge(s * 0.6, 1.8); piece(g, 0.6, 1.0, 0.6, 0, -1.0, 0); piece(g, 0.8, 0.38, 1.05, 0, -2.2, 0.25); return g; });
+  const arms = [-1, 1].map((s) => hinge(s * 1.25, 3.9));
+  const legs = [-1, 1].map((s) => hinge(s * 0.6, 1.8));
+  // every rock of one part goes into one merged mesh: few draw calls, and the lumps are kept for the crumble
+  const owners = [body, ...arms, ...legs].map((pivot) => ({ pivot, geos: [], lumps: [] }));
+  const stoneIn = (o, sx, sy, sz, x, y, z) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(0, 6), rand(0, 6), rand(0, 6)));
+    o.geos.push(stone.clone().applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), q, V(sx, sy, sz))));
+    o.lumps.push({ at: V(x, y, z), r: Math.max(sx, sy, sz) });
+  };
+  // a limb of overlapping rocks from a to b: each sinks into the next, so no gap shows at any size
+  const chainIn = (o, a, b, r) => {
+    const n = Math.max(1, Math.ceil(a.distanceTo(b) / (0.5 * r)) + 1);
+    for (let i = 0; i < n; i++) { const p = a.clone().lerp(b, n === 1 ? 0 : i / (n - 1)); stoneIn(o, r * rand(0.92, 1.08), r * rand(0.92, 1.12), r * rand(0.92, 1.08), p.x, p.y, p.z); }
+  };
+  const [torso, armL, armR, legL, legR] = owners;
+  // torso: hips, a broad waist and chest, shoulders, neck and a big head
+  chainIn(torso, V(-0.5, 1.8, 0), V(0.5, 1.8, 0), 0.85);
+  chainIn(torso, V(0, 2.0, 0), V(0, 3.7, 0), 1.05);
+  chainIn(torso, V(-0.9, 3.9, 0), V(0.9, 3.9, 0), 0.8);
+  chainIn(torso, V(0, 3.7, 0), V(0, 4.5, 0.05), 0.65);
+  stoneIn(torso, 0.8, 0.78, 0.8, 0, 5.2, 0.15);
+  // arms: thick upper arm, forearm, a huge fist (positions are local to the shoulder)
+  for (const a of [armL, armR]) { chainIn(a, V(0, 0, 0), V(0, -1.6, 0), 0.6); chainIn(a, V(0, -1.5, 0), V(0, -2.9, 0.1), 0.5); stoneIn(a, 0.95, 0.9, 0.95, 0, -3.5, 0.25); }
+  // legs: thigh, shin, a broad foot (local to the hip)
+  for (const l of [legL, legR]) { chainIn(l, V(0, 0, 0), V(0, -1.5, 0), 0.72); chainIn(l, V(0, -1.4, 0), V(0, -2.8, 0), 0.6); stoneIn(l, 0.85, 0.45, 1.25, 0, -3.05, 0.4); }
+  for (const o of owners) o.pivot.add(new THREE.Mesh(mergeGeometries(o.geos), rock));
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), eyeMat); e.position.set(s * 0.3, 5.35, 1.0); body.add(e); }
   golem.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(golem);
   const lift = -box.min.y, HEIGHT = box.max.y - box.min.y; // feet on the ground, height at scale 1
   body.position.y = lift;
-  const CHUNKS = 48, rubble = add(new THREE.InstancedMesh(stone, rock, CHUNKS));
+  const CHUNKS = 96, rubble = add(new THREE.InstancedMesh(stone, rock, CHUNKS));
   rubble.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   rubble.count = 0;
   const chunks = Array.from({ length: CHUNKS }, () => ({ on: false, p: V(), v: V(), spin: V(), s: 1, life: 0, landed: false, q: new THREE.Quaternion() }));
@@ -88,7 +108,11 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
 
   // ---------- firenado ----------
   const funnel = new THREE.CylinderGeometry(1, 1, 1, 36, 24, true);
-  const flames = [[1, 0xff6a1c], [0.6, 0xffd470]].map(([k, c]) => { const m = add(new THREE.Mesh(funnel, flameMaterial(c))); m.userData.k = k; m.renderOrder = 2; return m; });
+  // saturated red-orange outside, a yellow heart inside; dark smoke spreads over the top
+  const flames = [[1, 0xff3a0a], [0.55, 0xff8a1a]].map(([k, c]) => { const m = add(new THREE.Mesh(funnel, flameMaterial(c))); m.userData.k = k; m.renderOrder = 2; return m; });
+  const smoke = add(new THREE.Mesh(funnel, funnelMaterial()));
+  smoke.material.uniforms.color.value.set(0x1f1915);
+  smoke.renderOrder = 3;
   const emberSeeds = new Float32Array(360 * 3).map(() => Math.random());
   const embers = add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(emberSeeds, 3)), moteMaterial(1, new THREE.Color(2.4, 0.9, 0.3), 0.22)));
   const hearth = add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), glowing(0xff7a2a, 2, { map: ringMap })));
@@ -96,13 +120,16 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
 
   // ---------- acid ----------
   const DROPS = 240;
-  const drops = add(new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.36, 0.035), glowing(0x9dff3a, 2.6), DROPS));
+  // lime streaks, not additive (which turns them white where they overlap)
+  const drops = add(new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.75, 0.03), new THREE.MeshBasicMaterial({ color: 0xa6ff3a, transparent: true, depthWrite: false }), DROPS));
   drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   drops.count = 0;
   const spare = Array.from({ length: DROPS }, () => ({ p: V(), v: 0 }));
   const falling = [];
   const puddle = add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), glowing(0x7dff3a, 1, { map: ringMap })));
-  const CLOUD = [0x8fe04a, 0x4c9e2e, 0x2c6a22];
+  // two sheets of dense cloud overhead, one lower and smaller, turning at their own pace
+  const sheetGeo = new THREE.CircleGeometry(1, 48).rotateX(Math.PI / 2);
+  const sheets = [0x173d12, 0x2d6b22].map((c) => add(new THREE.Mesh(sheetGeo, cloudSheetMaterial(c))));
 
   // ---------- nuke ----------
   const steel = new THREE.MeshStandardMaterial({ color: 0x6d756d, metalness: 0.75, roughness: 0.38, emissive: 0x2a0e00, emissiveIntensity: 0.6 });
@@ -124,13 +151,13 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
     golem({ dir, to, big }) {
       replace('golem');
       const world = on.world(), dirF = flatDir(dir), at = floorBelow(to.clone()), ground = at.y, room = headroom(at);
-      let sc = clamp(0.9 * big ** 0.55, 0.5, 2);
+      let sc = clamp(0.8 * big ** 0.55, 0.5, 2);
       if (room < HEIGHT * sc * 1.05) sc = Math.max(0.3, room / (HEIGHT * 1.05));
       const k = clamp((big - 1) / 2.55, 0, 1), H = HEIGHT * sc;
       const RISE = 1, WALK = 1.5, stride = 1.6 * sc, D = 3 * stride, reach = 1.9 * sc;
       const slams = big >= 2.9 ? [RISE + WALK + 0.5, RISE + WALK + 1.7] : [RISE + WALK + 0.5];
       const crumbleAt = slams[slams.length - 1] + 0.9;
-      const stand0 = at.clone().addScaledVector(dirF, -(D + reach)), stand = at.clone().addScaledVector(dirF, -reach);
+      const stand0 = at.clone().addScaledVector(dirF, -(D + reach));
       golem.rotation.y = Math.atan2(dirF.x, dirF.z);
       golem.scale.setScalar(sc);
       golem.visible = true;
@@ -147,7 +174,7 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
 
       const footfall = (leg) => {
         golem.updateMatrixWorld(true);
-        const foot = legs[leg].children[1].getWorldPosition(tmp).clone();
+        const foot = legs[leg].localToWorld(V(0, -3.05, 0.4));
         on.shake(0.2 + 0.2 * k);
         play('brick', { vol: 0.6 + 0.3 * k, rate: rand(0.5, 0.65), wet: 0.8 });
         world.tear(foot, 1.6 * sc, 4, 1e9, () => V(rand(-2, 2), rand(3, 6), rand(-2, 2)));
@@ -155,7 +182,7 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
       };
       const impact = (i) => {
         golem.updateMatrixWorld(true);
-        const kk = i === 0 ? 1 : 0.6, fists = arms.map((a) => a.children[1].getWorldPosition(V()));
+        const kk = i === 0 ? 1 : 0.6, fists = arms.map((a) => a.localToWorld(V(0, -3.5, 0.25)));
         mid.copy(fists[0]).add(fists[1]).multiplyScalar(0.5);
         mid.y = ground;
         for (const f of fists) world.explode(f, 0.5 * big ** 1.6 * kk);
@@ -166,13 +193,12 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
         play('bazooka', { vol: 0.5 * kk, rate: 0.7 });
         sweep(140, 30, 1.2, 0.7 * kk, 'sine');
         rumble(kk);
-        if (i === 0) blow(mid.clone().setY(ground + 0.8 * sc), big, 0xb9a585);
-        else blow(mid.clone().setY(ground + 0.8 * sc), big * 0.6, 0xb9a585);
+        blow(mid.clone().setY(ground + 0.8 * sc), i === 0 ? big : big * 0.6, 0xb9a585);
         shockwave(mid, 12 * sc * kk, 0xd4bb92, 0.6);
         wait(0.1, () => shockwave(mid, 8 * sc * kk, 0xffffff, 0.4));
         world.tear(mid.clone(), 3.4 * sc * kk, 10, 1e9, (p) => { const o = p.pos.clone().sub(mid); o.y = 0; const d = Math.max(0.4, o.length()); return V((o.x / d) * 6 * kk, 4 + rand(0, 4), (o.z / d) * 6 * kk); });
         world.gust(mid.clone().setY(ground + 1), UP, 9 * sc, -2, 1900 * big * kk, 50);
-        for (const f of fists) for (let c = 0; c < 4; c++) throwChunk(f, V(rand(-3, 3), rand(3, 8), rand(-3, 3)), 0.25 * sc * rand(0.6, 1.2), 1.6);
+        for (const f of fists) for (let c = 0; c < 4; c++) throwChunk(f, V(rand(-3, 3), rand(3, 8), rand(-3, 3)), 0.3 * sc * rand(0.6, 1.2), 1.6);
         for (let c = 0; c < 14; c++) { const a = rand(0, 6.28), r = rand(1, 8) * sc * kk; sprite(V(mid.x + Math.cos(a) * r, ground + 0.3, mid.z + Math.sin(a) * r), { color: 0xb3a58e, size: rand(0.8, 1.6) * sc, grow: 3.2, life: rand(1, 2), speed: 2.4, rise: 0.5, opacity: 0.4 }); }
       };
       const armAt = (t) => {
@@ -188,9 +214,9 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
         golem.updateMatrixWorld(true);
         const c0 = golem.getWorldPosition(V()).setY(ground + H * 0.5);
         golem.visible = false;
-        for (const m of parts) {
-          const p = m.getWorldPosition(V()), s = ((m.scale.x + m.scale.y) / 2) * sc * 0.35;
-          for (let i = 0; i < 3; i++) throwChunk(p.clone().add(V(rand(-0.5, 0.5), rand(-0.5, 0.5), rand(-0.5, 0.5)).multiplyScalar(s * 2)), p.clone().sub(c0).multiplyScalar(0.7).add(V(rand(-1, 1), rand(1, 4), rand(-1, 1))), s * rand(0.7, 1.1), 2.6);
+        for (const o of owners) for (const l of o.lumps) {
+          const p = o.pivot.localToWorld(l.at.clone()), s = l.r * sc * 0.42;
+          throwChunk(p.clone(), p.clone().sub(c0).multiplyScalar(0.7).add(V(rand(-1, 1), rand(1, 4), rand(-1, 1))), s * rand(0.7, 1.1), 2.6);
         }
         play('boom', { vol: 0.7, rate: 0.7, wet: 1 });
         rumble(0.6);
@@ -210,13 +236,12 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
         const swing = walking ? Math.sin(gait) : 0;
         legs[0].rotation.x = 0.5 * swing;
         legs[1].rotation.x = -0.5 * swing;
-        body.position.y = lift + (walking ? Math.abs(Math.sin(gait)) * 0.22 : 0);
         const strike = Math.floor(gait / Math.PI);
         while (stride0 < strike) { stride0++; footfall(stride0 % 2); }
         const arm = armAt(t);
         arms[0].rotation.x = arms[1].rotation.x = arm;
         slams.forEach((a, i) => { if (!hit[i] && t >= a + 0.22) { hit[i] = true; impact(i); } });
-        if (t < RISE + 0.6) { on.glow(tmp.copy(golem.position).setY(ground + 1.5), 30 * sc * rise, 0xff7a2a); }
+        if (t < RISE + 0.6) on.glow(tmp.copy(golem.position).setY(ground + 1.5), 30 * sc * rise, 0xff7a2a);
         on.glow(tmp.copy(golem.position).setY(ground + H * 0.6), 18 * sc * (walking ? 1 : 0.3), 0xff7a2a);
         if (walking) loop('pull', 0.4, 0.6);
         return true;
@@ -232,12 +257,12 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
     firenado({ dir, to, big }) {
       replace('firenado');
       const world = on.world(), at = floorBelow(to.clone()), room = headroom(at);
-      const tall = clamp(Math.min(12 * big ** 0.6, room * 0.85), 2.5, 20), wide = (tall < 6 ? 0.9 : 2.2) * big ** 0.5, reach = (tall < 6 ? 2.8 : 5.2) * big ** 0.5;
+      const tall = clamp(Math.min(12 * big ** 0.6, room * 0.85), 2.5, 20), wide = (tall < 6 ? 0.9 : 2.6) * big ** 0.5, reach = (tall < 6 ? 2.8 : 5.6) * big ** 0.5;
       const LIFE = 9 + 2 * (big - 1), k0 = clamp((big - 1) / 2.55, 0, 1);
       let heading = Math.atan2(dir.x, dir.z), t = 0, bite = 0, throwAt = 1.4, scorchAt = 0, igniteAt = 0.6, groundAt = 0;
       const go = V(), v = V(), centre = V(), spot = V();
       // the start: a burst, a rush of wind, then the roar of the column
-      burst(at.clone().addScaledVector(UP, 0.6), 4 * big ** 0.5 + 1, 0xff7a22, 0.5, 1.6);
+      burst(at.clone().addScaledVector(UP, 0.6), 4 * big ** 0.5 + 1, 0xff5a1a, 0.5, 1.6);
       on.shake(0.4 + 0.5 * k0);
       play('boom', { vol: 0.6 + 0.5 * k0, rate: 0.9, wet: 1 });
       sweep(180, 600, 1.2, 0.5, 'sawtooth');
@@ -258,10 +283,15 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
           f.position.copy(at);
           u.time.value = now(); u.wide.value = wide * f.userData.k * (0.5 + 0.5 * k); u.tall.value = tall * (0.45 + 0.55 * k); u.power.value = k;
         }
+        // dark smoke over the top half of the column, thicker where it turns
+        smoke.visible = k > 0.05;
+        smoke.position.copy(at).addScaledVector(UP, tall * 0.42);
+        const su = smoke.material.uniforms;
+        su.time.value = now(); su.wide.value = wide * 1.5 * (0.5 + 0.5 * k); su.tall.value = tall * 0.62; su.power.value = 0.9 * k;
         hearth.visible = true;
         hearth.position.copy(at).y += 0.05;
         hearth.scale.setScalar(wide * 1.6 * (0.8 + 0.2 * k));
-        hearth.material.color.set(0xff7a2a).multiplyScalar(2 * k);
+        hearth.material.color.set(0xff5a1a).multiplyScalar(2 * k);
         embers.visible = true;
         embers.position.copy(at);
         const eu = embers.material.uniforms;
@@ -276,34 +306,35 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
             v.set((-z / r) * spinV + (x / r) * inward, 7 * k, (x / r) * spinV + (z / r) * inward);
           }
           world.drag(p, v, 1 - Math.exp(-dt * 5 * k));
-          if (Math.random() < dt * 6) chip(p.pos, 0xff8a2a, 0.035, 1.5, 0.6, 5, -1); // burns as it turns
+          if (Math.random() < dt * 6) chip(p.pos, 0xff6a1a, 0.035, 1.5, 0.6, 5, -1); // burns as it turns
         }
         if ((bite -= dt) <= 0) {
           bite = 0.15;
           const low = V(at.x, at.y + rand(0.4, tall * 0.4), at.z);
           world.tear(low, reach * 0.55, 3, 1e9, (p) => { const o = p.pos.clone().sub(at).setY(0); const d = Math.max(0.5, o.length()); return V((o.x / d) * 8, 5, (o.z / d) * 8); });
         }
-        if (Math.random() < dt * 40 * k) {
+        if (Math.random() < dt * 50 * k) {
           const a = rand(0, 6.28), r = wide * rand(0.2, 1.1);
-          sprite(spot.set(at.x + Math.cos(a) * r, at.y + rand(0.2, tall * 0.9), at.z + Math.sin(a) * r), { color: 0xffa040, size: rand(0.5, 1.1) * wide * 0.5, grow: 1.4, life: rand(0.4, 0.9), speed: 1.2, rise: 2.4, glow: 2.6, opacity: 0.8 });
+          sprite(spot.set(at.x + Math.cos(a) * r, at.y + rand(0.2, tall * 0.9), at.z + Math.sin(a) * r), { color: 0xff4a0c, size: rand(0.5, 1.1) * wide * 0.5, grow: 1.4, life: rand(0.4, 0.9), speed: 1.2, rise: 2.4, opacity: 0.85 });
         }
         if ((throwAt -= dt) <= 0) { // a pulse of wind out of the top
           throwAt = 1.5;
           world.gust(V(at.x, at.y + tall * 0.75, at.z), UP, reach * 0.9, -2, 900 * big, 40);
-          burst(V(at.x, at.y + tall * 0.75, at.z), 2.2 * big ** 0.3, 0xffb050, 0.3, 1.2);
+          burst(V(at.x, at.y + tall * 0.75, at.z), 2.2 * big ** 0.3, 0xff4a10, 0.3, 0.7);
           play('swing', { vol: 0.5, rate: 0.6 });
           flash(0.3);
           on.shake(0.3 * k);
         }
         if ((scorchAt -= dt) <= 0) { scorchAt = 2.2; on.scorch(at, UP, wide * 1.3); }
         if ((igniteAt -= dt) <= 0) { igniteAt = 2.5; on.ignite(at, 3 + big); }
-        on.glow(centre, 40 * k * big ** 0.3, 0xff7a2a);
+        on.glow(centre, 40 * k * big ** 0.3, 0xff5a1a);
         loop('wind', 0.9 * k, 1.25);
         loop('pull', 0.4 * k, 1.7);
         on.shake(0.22 * k);
         return t < LIFE;
       }, end() {
         for (const f of flames) f.visible = false;
+        smoke.visible = false;
         embers.visible = false;
         hearth.visible = false;
         if (on.world() === world) world.gust(V(at.x, at.y + tall * 0.5, at.z), UP, reach, -2, 1200 * big, 40);
@@ -315,8 +346,8 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
       replace('acid');
       const world = on.world(), inside = on.indoors(), at = below(to, normal), ground = at.y, room = headroom(at);
       const k0 = clamp((big - 1) / 2.55, 0, 1);
-      const R = (inside ? 2.4 : 5.5) * big ** 0.5, H = inside ? Math.max(1.6, Math.min(4.5, room - 0.5)) : 8 + 2 * (big - 1), LIFE = 7 + 2 * (big - 1);
-      let t = 0, bite = 0, bubble = 0, cloudAt = 0, rain = 0;
+      const R = (inside ? 2.4 : 5.5) * big ** 0.5, H = inside ? Math.max(1.6, Math.min(4.5, room - 0.5)) : 5 + 1.5 * (big - 1), LIFE = 7 + 2 * (big - 1);
+      let t = 0, bite = 0, bubble = 0, rain = 0;
       const p = V();
       sigil(at, UP, R * 1.1, 'acid', 2.4);
       puddle.position.set(at.x, ground + 0.04, at.z);
@@ -331,18 +362,19 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
         puddle.visible = true;
         puddle.scale.setScalar(R * (0.9 + 0.1 * Math.sin(now() * 5)));
         puddle.material.color.set(0x7dff3a).multiplyScalar(0.8 * k);
-        if ((cloudAt -= dt) <= 0) {
-          cloudAt = 0.11;
-          for (let i = 0; i < 2; i++) {
-            const a = rand(0, 6.28), r = R * Math.sqrt(Math.random()) * 1.1;
-            sprite(p.set(at.x + Math.cos(a) * r, ground + H + rand(-1, 1), at.z + Math.sin(a) * r), { color: CLOUD[(Math.random() * 3) | 0], size: R * rand(0.35, 0.6), grow: 1.2, life: rand(2.6, 3.4), speed: 0.5, rise: 0, opacity: 0.42 * k, keep: true });
-          }
-        }
-        rain = Math.min(rain + dt * 85 * k * big ** 0.4, 2);
+        sheets.forEach((s, i) => {
+          s.visible = true;
+          const lower = i === 0 ? 0 : 1.6;
+          s.position.set(at.x, ground + H - lower, at.z);
+          s.scale.setScalar(R * (i ? 1.2 : 1.7));
+          s.material.uniforms.time.value = now() + i * 3.7;
+          s.material.uniforms.power.value = k;
+        });
+        rain = Math.min(rain + dt * 90 * k * big ** 0.4, 2);
         while (rain >= 1 && spare.length) {
           rain -= 1;
           const d = spare.pop(), a = rand(0, 6.28), r = R * Math.sqrt(Math.random());
-          d.p.set(at.x + Math.cos(a) * r, ground + H - 0.8, at.z + Math.sin(a) * r);
+          d.p.set(at.x + Math.cos(a) * r, ground + H - 1.2, at.z + Math.sin(a) * r);
           d.v = rand(12, 16);
           falling.push(d);
         }
@@ -353,8 +385,10 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
           const last = falling.pop();
           if (i < falling.length) falling[i] = last;
           spare.push(d);
-          sprite(p.set(d.p.x, ground + 0.15, d.p.z), { color: 0xb6ff5a, size: 0.55 * big ** 0.3, grow: 2.2, life: 0.4, speed: 0.6, rise: 0.4, glow: 1.6, opacity: 0.7 });
-          if (Math.random() < 0.3) chip(p.clone(), 0xa6ff4a, 0.03, 2, 0.5, 4, -1);
+          // where a drop lands: a lime fizz, and a little dark smoke
+          sprite(p.set(d.p.x, ground + 0.15, d.p.z), { color: 0x9dff4a, size: 0.5 * big ** 0.3, grow: 2.0, life: 0.4, speed: 0.6, rise: 0.4, opacity: 0.8 });
+          if (Math.random() < 0.4) sprite(p.set(d.p.x, ground + 0.3, d.p.z), { color: 0x1f3d16, size: 0.7 * big ** 0.3, grow: 2.2, life: 1.0, speed: 0.5, rise: 0.9, opacity: 0.5 });
+          if (Math.random() < 0.3) chip(p.clone(), 0xa6ff4a, 0.03, 2, 0.5, 0, -1);
         }
         let n = 0;
         for (const d of falling) { m4.makeTranslation(d.p.x, d.p.y, d.p.z); drops.setMatrixAt(n++, m4); }
@@ -368,12 +402,12 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
             world.tear(V(at.x + Math.cos(a) * r, ground + 0.6, at.z + Math.sin(a) * r), 1.4 + 0.3 * big, 3, 4500, () => V(rand(-1, 1), rand(1, 3), rand(-1, 1)));
           }
         }
-        if ((bubble -= dt) <= 0) { // fizz
-          bubble = 0.08;
+        if ((bubble -= dt) <= 0) { // fizz rising where things break
+          bubble = 0.07;
           const a = rand(0, 6.28), r = R * Math.sqrt(Math.random());
           const q = V(at.x + Math.cos(a) * r, ground + 0.2, at.z + Math.sin(a) * r);
-          sprite(q, { color: 0xc6ff6a, size: rand(0.18, 0.34) * big ** 0.3, grow: 1.3, life: rand(0.5, 0.9), speed: 0.2, rise: 1.1, glow: 1.5, opacity: 0.75 });
-          if (Math.random() < 0.5) chip(q, 0x9dff4a, 0.02, 1.2, 0.6, 3, -2);
+          sprite(q, { color: 0xc6ff6a, size: rand(0.18, 0.34) * big ** 0.3, grow: 1.3, life: rand(0.5, 0.9), speed: 0.2, rise: 1.1, opacity: 0.8 });
+          if (Math.random() < 0.5) chip(q, 0x9dff4a, 0.02, 1.2, 0.6, 0, -2);
         }
         if (Math.random() < dt * 2) play('glass', { vol: 0.12 + 0.08 * k0, rate: rand(2.2, 2.8), wet: 0.5 });
         on.glow(V(at.x, ground + H * 0.6, at.z), 30 * k * big ** 0.3, 0x9dff4a);
@@ -382,6 +416,7 @@ export function newSpells3({ on, add, burst, blow, shockwave, pillar, cloud, sig
         return t < LIFE || falling.length > 0;
       }, end() {
         puddle.visible = false;
+        for (const s of sheets) s.visible = false;
         drops.visible = false;
         drops.count = 0;
         for (const d of falling) spare.push(d);
