@@ -1,5 +1,5 @@
 // People: one body for sitting and one for standing, each built once from smooth shapes. Colours, height, hair, hats and the walk swing are per instance,
-// set in the shader, so a whole crowd is one draw per level of detail: near (about 2500 triangles) and far (about 450).
+// set in the shader, so a whole crowd is one draw per level of detail: near (about 3500 triangles) and far (about 1100).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -17,102 +17,156 @@ export const PALETTE = {
 };
 
 // ---------- shapes ----------
-// Smooth where a part is big, few triangles where it is small. Far away every part is cut down: about a third of the near count.
-const res = (lod, r) => (lod ? (r >= 0.08 ? [8, 5] : [4, 3]) : r >= 0.085 ? [12, 8] : r >= 0.04 ? [10, 6] : [6, 4]);
-const sized = (r) => Math.max(...r);
+// A body is skins stretched over rings, so it has no joints that stick out. Far away every other ring and half the corners go.
 /** Ellipsoid: radii and centre. */
-const blob = (lod, r, [x, y, z]) => { const [w, h] = res(lod, sized(r)); return new THREE.SphereGeometry(1, w, h).scale(...r).translate(x, y, z); };
-/** Top part of an ellipsoid down to `theta` radians from the pole. */
-const cap = (lod, r, [x, y, z], theta) => { const [w, h] = res(lod, sized(r)); return new THREE.SphereGeometry(1, w, h, 0, Math.PI * 2, 0, theta).scale(...r).translate(x, y, z); };
-/** Round-ended tube from a to b. */
-function tube(lod, a, b, r) {
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), way = B.clone().sub(A);
-  const g = new THREE.CapsuleGeometry(r, way.length(), lod ? 1 : 2, lod ? 4 : 6);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()));
-  return g.translate(...A.clone().addScaledVector(way, 0.5).toArray());
+const blob = (lod, [rx, ry, rz], [x, y, z]) => new THREE.SphereGeometry(1, lod ? 5 : 8, lod ? 3 : 6).scale(rx, ry, rz).translate(x, y, z);
+/** A grid of rows round or across something, as triangles with smooth normals. */
+function sheet(rows, closed) {
+  const n = rows[0].length, at = [], index = [];
+  for (const row of rows) for (const v of row) at.push(v.x, v.y, v.z);
+  for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < (closed ? n : n - 1); j++) {
+    const a = i * n + j, b = i * n + ((j + 1) % n), c = a + n, d = b + n;
+    index.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }
-/** Shirt, from waist to neck, rounded; its back is flatter than its chest. */
-const torso = (lod) => new THREE.LatheGeometry(
-  [[0.001, 0.955], [0.15, 0.965], [0.17, 1.0], [0.16, 1.08], [0.17, 1.17], [0.182, 1.27], [0.176, 1.34], [0.15, 1.4], [0.09, 1.44], [0.001, 1.455]].map(([r, y]) => new THREE.Vector2(r, y)),
-  lod ? 6 : 10,
-).scale(1, 1, 0.7);
-/** Conical hat, a brim as wide as a shoulder's half. */
+/** A skin over rings, each [x, y, z, half width, half depth], closed at both ends. */
+function loft(lod, rings, corners = 8) {
+  if (lod) rings = rings.filter((_, i) => i % 2 === 0 || i === rings.length - 1);
+  const segs = lod ? Math.max(4, corners >> 1) : corners;
+  const mids = rings.map(([x, y, z]) => V3(x, y, z));
+  const rows = rings.map(([, , , rx, rz], i) => {
+    const way = mids[Math.min(i + 1, mids.length - 1)].clone().sub(mids[Math.max(i - 1, 0)]).normalize();
+    const u = V3(1, 0, 0).addScaledVector(way, -way.x).normalize(), v = u.clone().cross(way);
+    return Array.from({ length: segs }, (_, j) => {
+      const a = (j / segs) * Math.PI * 2;
+      return mids[i].clone().addScaledVector(u, Math.cos(a) * rx).addScaledVector(v, Math.sin(a) * rz);
+    });
+  });
+  return sheet([rows[0].map(() => mids[0]), ...rows, rows[0].map(() => mids[mids.length - 1])], true);
+}
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+/** A round limb through points [x, y, z, radius]. */
+const limbOf = (lod, pts, corners = 8) => loft(lod, pts.map(([x, y, z, r]) => [x, y, z, r, r]), corners);
+
+/** The head from chin to crown: [height, centre z, half width, half depth]. */
+const HEAD = [[1.512, 0.04, 0.02, 0.024], [1.53, 0.022, 0.05, 0.064], [1.56, 0.008, 0.066, 0.083], [1.6, 0, 0.076, 0.095],
+  [1.645, -0.004, 0.08, 0.098], [1.685, -0.008, 0.074, 0.09], [1.718, -0.01, 0.053, 0.064], [1.736, -0.01, 0.012, 0.015]];
+function headAt(y) {
+  let i = 1;
+  while (i < HEAD.length - 1 && HEAD[i][0] < y) i++;
+  const a = HEAD[i - 1], b = HEAD[i], t = THREE.MathUtils.clamp((y - a[0]) / (b[0] - a[0]), 0, 1);
+  return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
+}
+/**
+ * What lies on the head (hair, helmet, mask): from `bottom(front)` up to `top`, a little proud of the skin. `front` runs from 1 at
+ * the face to -1 at the back. Below the jaw it hangs straight down.
+ */
+function shell(lod, { bottom, top = 1.736, grow = 1.08, lift = 0.008, wrap = Math.PI }) {
+  const rows = lod ? 3 : 6, segs = lod ? 8 : 14, closed = wrap >= Math.PI;
+  return sheet(Array.from({ length: rows + 1 }, (_, i) => Array.from({ length: closed ? segs : segs + 1 }, (_, j) => {
+    const a = -wrap + (j / segs) * wrap * 2, low = bottom(Math.cos(a)), k = i / rows;
+    const y = low + (top - low) * (i < rows ? k : 1);
+    const [z, rx, rz] = y < 1.56 ? [0.006, 0.072, 0.09] : headAt(y);
+    const close = i === rows && top >= 1.736 ? 0.05 : 1; // the crown closes
+    return V3(Math.sin(a) * rx * grow * close, y + lift * k * k, z + Math.cos(a) * rz * grow * close);
+  })), closed);
+}
+/** Conical hat, a brim as wide as the shoulders. */
 const hat = (lod) => new THREE.LatheGeometry(
-  [[0.001, 0.2], [0.05, 0.16], [0.12, 0.1], [0.19, 0.04], [0.24, 0.0]].map(([r, y]) => new THREE.Vector2(r, y)),
-  lod ? 6 : 8,
-).translate(0, 1.64, 0);
+  [[0.24, 0], [0.19, 0.035], [0.12, 0.085], [0.05, 0.135], [0.001, 0.17]].map(([r, y]) => new THREE.Vector2(r, y)),
+  lod ? 7 : 14,
+).translate(0, 1.685, -0.005);
 
 /** One piece of the body: geometry, base colour, what it is made of (mask) and how it moves (limb). */
 const I = (geo, base, mask = NONE, limb = NONE) => ({ geo, base, mask, limb });
 
-/** The head, hair and clothes on it, in standing coordinates. Eyes, brows and mouth are left out far away. */
+/** Chest, hips, neck and head, with hair and what is worn on it, in standing coordinates. The face is left out far away. */
 function upper(lod) {
+  const level = (rows) => loft(lod, rows.map(([y, rx, rz, z = 0]) => [0, y, z, rx, rz]), 14);
+  const helmet = (f) => 1.615 + 0.05 * Math.max(0, f);
   const out = [
-    I(torso(lod), 0xffffff, SHIRT),
-    I(tube(lod, [0, 1.4, 0], [0, 1.53, 0.005], 0.052), 0xffffff, SKIN), // neck
-    I(blob(lod, [0.056, 0.055, 0.058], [-0.18, 1.365, 0]), 0xffffff, SHIRT), // shoulders
-    I(blob(lod, [0.056, 0.055, 0.058], [0.18, 1.365, 0]), 0xffffff, SHIRT),
-    I(blob(lod, [0.088, 0.118, 0.102], [0, 1.6, 0]), 0xffffff, SKIN), // head
-    I(cap(lod, [0.094, 0.124, 0.108], [0, 1.607, -0.004], 0.55 * Math.PI), 0xffffff, HAIR, [0, 0, 0, WEAR.hairShort]),
-    I(blob(lod, [0.1, 0.16, 0.085], [0, 1.5, -0.07]), 0xffffff, HAIR, [0, 0, 0, WEAR.hairLong]),
-    I(cap(lod, [0.1, 0.126, 0.114], [0, 1.61, -0.004], 0.5 * Math.PI), 0xffffff, HAIR, [0, 0, 0, WEAR.helmet]),
+    I(level([[0.985, 0.142, 0.1], [1.06, 0.13, 0.09], [1.15, 0.14, 0.098], [1.25, 0.164, 0.112, 0.006], [1.33, 0.184, 0.106, 0.004],
+      [1.385, 0.194, 0.088], [1.425, 0.172, 0.076], [1.455, 0.11, 0.068], [1.478, 0.052, 0.052]]), 0xffffff, SHIRT),
+    I(loft(lod, [[0, 1.45, -0.004, 0.05, 0.05], [0, 1.5, 0.002, 0.043, 0.045], [0, 1.555, 0.002, 0.038, 0.04]], 10), 0xffffff, SKIN), // neck
+    I(loft(lod, HEAD.map(([y, z, rx, rz]) => [0, y, z, rx, rz]), 16), 0xffffff, SKIN),
+    I(shell(lod, { bottom: (f) => 1.62 + 0.072 * f + (f < 0 ? 0.03 * f : 0) }), 0xffffff, HAIR, [0, 0, 0, WEAR.hairShort]),
+    I(shell(lod, { bottom: (f) => (f > 0.55 ? 1.688 : 1.45 + 0.09 * Math.max(0, f) + 0.04 * f * f * (f < 0 ? -1 : 1)), grow: 1.13 }), 0xffffff, HAIR, [0, 0, 0, WEAR.hairLong]),
+    I(shell(lod, { bottom: helmet, grow: 1.25, lift: 0.032 }), 0xffffff, HAIR, [0, 0, 0, WEAR.helmet]),
     I(hat(lod), 0xffffff, HAIR, [0, 0, 0, WEAR.hat]),
-    I(blob(lod, [0.08, 0.062, 0.05], [0, 1.545, 0.072]), 0xe9ecef, NONE, [0, 0, 0, WEAR.mask]), // cloth mask
+    I(shell(lod, { bottom: () => 1.522, top: 1.6, grow: 1.12, lift: 0, wrap: 1.3 }), 0xdfe6ea, NONE, [0, 0, 0, WEAR.mask]), // cloth mask
   ];
   if (!lod) { // the small things show only close up
-    out.push(I(blob(lod, [0.026, 0.03, 0.024], [0, 1.575, 0.1]), 0xffffff, SKIN)); // nose
+    out.push(I(loft(0, [[0, 1.632, 0.09, 0.006, 0.005], [0, 1.608, 0.096, 0.009, 0.01], [0, 1.588, 0.099, 0.015, 0.012], [0, 1.58, 0.09, 0.01, 0.006]], 7), 0xffffff, SKIN)); // nose
     for (const s of [-1, 1]) {
-      out.push(I(blob(lod, [0.021, 0.03, 0.02], [s * 0.089, 1.6, -0.004]), 0xffffff, SKIN)); // ears
-      out.push(I(blob(lod, [0.013, 0.009, 0.007], [s * 0.034, 1.615, 0.094]), 0x1d1714)); // eyes
+      out.push(I(blob(0, [0.012, 0.028, 0.019], [s * 0.078, 1.605, -0.006]), 0xffffff, SKIN)); // ears
+      out.push(I(blob(0, [0.011, 0.0065, 0.005], [s * 0.029, 1.624, 0.0905]), 0x1d1714)); // eyes
+      out.push(I(blob(0, [0.019, 0.0045, 0.006], [s * 0.031, 1.644, 0.092]), 0x33241c)); // brows
     }
-    out.push(I(blob(lod, [0.024, 0.007, 0.011], [0, 1.532, 0.098]), 0x8a4a40)); // mouth
+    out.push(I(blob(0, [0.022, 0.006, 0.007], [0, 1.558, 0.09]), 0x8a4a40)); // mouth
   }
   return out;
 }
+/** Trousers from the crotch to the belt. */
+const hips = (lod, z = 0, up = 0) => loft(lod, [[0.83, 0.02, 0.03], [0.87, 0.07, 0.07], [0.93, 0.142, 0.1], [0.975, 0.145, 0.102], [1.0, 0.142, 0.1]].map(([y, rx, rz]) => [0, y + up, z, rx, rz]), 14);
+/** A hand hanging from the wrist, or closed round a grip. */
+const hand = (lod, [x, y, z], s) => [
+  loft(lod, [[x, y + 0.012, z, 0.018, 0.026], [x, y - 0.035, z + 0.004, 0.02, 0.042], [x, y - 0.08, z + 0.008, 0.015, 0.034], [x, y - 0.11, z + 0.008, 0.007, 0.014]], 7),
+  limbOf(lod, [[x - s * 0.004, y - 0.015, z + 0.028, 0.012], [x - s * 0.01, y - 0.055, z + 0.05, 0.008]], 5),
+];
 
 /** Arms that hang: the upper arm swings from the shoulder, the forearm from the elbow. Sleeves to the wrist only when worn so. */
 function standingArms(lod) {
   const out = [];
   for (const s of [-1, 1]) {
-    const S = [s * 0.19, 1.37, 0], E = [s * 0.205, 1.1, 0.01], W = [s * 0.225, 0.84, 0.04];
-    out.push(I(tube(lod, S, E, 0.05), 0xffffff, SHIRT, [1, s, 2, 0]));
-    out.push(I(tube(lod, E, W, 0.041), 0xffffff, SKIN, [2, s, 2, 0]));
-    out.push(I(tube(lod, E, W, 0.052), 0xffffff, SHIRT, [2, s, 2, WEAR.longSleeves]));
-    out.push(I(blob(lod, [0.034, 0.07, 0.03], [s * 0.235, 0.79, 0.05]), 0xffffff, SKIN, [2, s, 2, 0]));
+    const x = (v) => s * v, high = [1, s, 2, 0], low = [2, s, 2, 0];
+    out.push(I(limbOf(lod, [[x(0.15), 1.415, 0, 0.02], [x(0.18), 1.395, 0, 0.042], [x(0.198), 1.34, 0, 0.048], [x(0.21), 1.22, 0.004, 0.041], [x(0.215), 1.1, 0.01, 0.037], [x(0.215), 1.075, 0.01, 0.02]], 10), 0xffffff, SHIRT, high));
+    out.push(I(limbOf(lod, [[x(0.215), 1.12, 0.01, 0.02], [x(0.217), 1.09, 0.012, 0.035], [x(0.222), 1.0, 0.022, 0.036], [x(0.229), 0.9, 0.035, 0.025], [x(0.23), 0.84, 0.04, 0.022]]), 0xffffff, SKIN, low));
+    out.push(I(limbOf(lod, [[x(0.215), 1.12, 0.01, 0.022], [x(0.217), 1.09, 0.012, 0.039], [x(0.222), 0.99, 0.022, 0.04], [x(0.229), 0.875, 0.036, 0.033], [x(0.229), 0.865, 0.036, 0.022]]), 0xffffff, SHIRT, [2, s, 2, WEAR.longSleeves]));
+    for (const g of hand(lod, [x(0.231), 0.84, 0.042], s)) out.push(I(g, 0xffffff, SKIN, low));
   }
   return out;
 }
+/** A shoe from the heel to the toe, lifted `y` off the ground. */
+const shoe = (lod, x, y, z) => loft(lod, [[0.035, -0.07, 0.026, 0.026], [0.05, -0.045, 0.047, 0.047], [0.048, 0.02, 0.05, 0.044], [0.035, 0.1, 0.05, 0.031], [0.027, 0.14, 0.03, 0.019]]
+  .map(([h, dz, rx, ry]) => [x, y + h, z + dz, rx, ry]), 9);
 /** Legs for standing: trousers from the hips, the shin swings from the knee, the shoe goes with the shin. */
 function standingLegs(lod) {
-  const out = [I(blob(lod, [0.17, 0.12, 0.13], [0, 0.9, 0]), 0xffffff, PANTS)];
+  const out = [I(hips(lod), 0xffffff, PANTS), I(belt(lod), 0x26201c)];
   for (const s of [-1, 1]) {
-    out.push(I(tube(lod, [s * 0.095, 0.9, 0], [s * 0.1, 0.5, 0], 0.085), 0xffffff, PANTS, [1, s, 1, 0]));
-    out.push(I(tube(lod, [s * 0.1, 0.5, 0], [s * 0.1, 0.1, 0], 0.06), 0xffffff, PANTS, [2, s, 1, 0]));
-    out.push(I(blob(lod, [0.07, 0.05, 0.13], [s * 0.1, 0.05, 0.045]), 0x1c1c21, NONE, [2, s, 1, 0]));
+    out.push(I(limbOf(lod, [[s * 0.06, 0.99, 0, 0.05], [s * 0.074, 0.93, 0, 0.078], [s * 0.082, 0.84, 0, 0.073], [s * 0.092, 0.7, 0.002, 0.062], [s * 0.098, 0.54, 0, 0.05], [s * 0.1, 0.49, 0, 0.049], [s * 0.1, 0.455, 0, 0.025]], 10), 0xffffff, PANTS, [1, s, 1, 0]));
+    out.push(I(limbOf(lod, [[s * 0.1, 0.545, 0, 0.025], [s * 0.1, 0.51, 0, 0.048], [s * 0.1, 0.39, -0.008, 0.052], [s * 0.1, 0.22, -0.004, 0.039], [s * 0.1, 0.1, 0, 0.036], [s * 0.1, 0.075, 0, 0.038]], 10), 0xffffff, PANTS, [2, s, 1, 0]));
+    out.push(I(shoe(lod, s * 0.1, 0, 0.01), 0x1c1c21, NONE, [2, s, 1, 0]));
   }
   return out;
 }
+/** A belt. */
+function belt(lod) { return loft(lod, [[0, 0.985, 0, 0.14, 0.098], [0, 0.992, 0, 0.145, 0.103], [0, 1.01, 0, 0.143, 0.101], [0, 1.016, 0, 0.135, 0.094]], 14); }
 /** The lean and the sitting place on a bike: the upper body turns forward about the hips. */
 const LEAN = new THREE.Matrix4().makeTranslation(0, 0.02, -0.3).multiply(new THREE.Matrix4().makeTranslation(0, 0.9, 0)).multiply(new THREE.Matrix4().makeRotationX(0.45)).multiply(new THREE.Matrix4().makeTranslation(0, -0.9, 0));
 /** Arms reaching to the grips of a bike. */
 function seatedArms(lod) {
   const out = [];
   for (const s of [-1, 1]) {
-    const S = new THREE.Vector3(s * 0.19, 1.37, 0).applyMatrix4(LEAN), G = new THREE.Vector3(s * 0.27, 1.08, 0.42);
-    const E = S.clone().lerp(G, 0.5).add(new THREE.Vector3(s * 0.05, -0.07, 0));
-    out.push(I(tube(lod, S.toArray(), E.toArray(), 0.05), 0xffffff, SHIRT));
-    out.push(I(tube(lod, E.toArray(), G.toArray(), 0.052), 0xffffff, SHIRT));
-    out.push(I(blob(lod, [0.034, 0.03, 0.045], [G.x, G.y, G.z + 0.03]), 0xffffff, SKIN));
+    const S = V3(s * 0.19, 1.385, 0).applyMatrix4(LEAN), G = V3(s * 0.27, 1.08, 0.42);
+    const E = S.clone().lerp(G, 0.5).add(V3(s * 0.05, -0.07, 0)), at = (a, b, t, r) => [...a.clone().lerp(b, t).toArray(), r];
+    out.push(I(limbOf(lod, [at(S, E, -0.14, 0.015), at(S, E, 0, 0.048), at(S, E, 0.4, 0.047), at(S, E, 1, 0.038), at(S, E, 1.1, 0.02)], 10), 0xffffff, SHIRT));
+    out.push(I(limbOf(lod, [at(E, G, -0.1, 0.02), at(E, G, 0.05, 0.04), at(E, G, 0.4, 0.04), at(E, G, 0.95, 0.027), at(E, G, 1, 0.02)]), 0xffffff, SHIRT));
+    out.push(I(loft(lod, [[G.x, G.y, G.z - 0.01, 0.022, 0.018], [G.x, G.y + 0.004, G.z + 0.035, 0.04, 0.024], [G.x, G.y - 0.016, G.z + 0.075, 0.032, 0.012]], 7), 0xffffff, SKIN));
   }
   return out;
 }
 /** Legs on the saddle, knees forward, feet on the footboards. */
 function seatedLegs(lod) {
-  const out = [I(blob(lod, [0.17, 0.12, 0.14], [0, 0.92, -0.3]), 0xffffff, PANTS)];
+  const out = [I(hips(lod, -0.3, 0.02), 0xffffff, PANTS)];
   for (const s of [-1, 1]) {
-    out.push(I(tube(lod, [s * 0.1, 0.92, -0.3], [s * 0.1, 0.9, 0.12], 0.085), 0xffffff, PANTS));
-    out.push(I(tube(lod, [s * 0.1, 0.9, 0.12], [s * 0.12, 0.36, 0.2], 0.06), 0xffffff, PANTS));
-    out.push(I(blob(lod, [0.065, 0.045, 0.12], [s * 0.12, 0.3, 0.28]), 0x1c1c21));
+    out.push(I(limbOf(lod, [[s * 0.08, 0.92, -0.33, 0.05], [s * 0.095, 0.915, -0.23, 0.078], [s * 0.105, 0.9, -0.05, 0.065], [s * 0.11, 0.895, 0.11, 0.05], [s * 0.11, 0.89, 0.15, 0.025]], 10), 0xffffff, PANTS));
+    out.push(I(limbOf(lod, [[s * 0.11, 0.93, 0.11, 0.025], [s * 0.11, 0.89, 0.12, 0.049], [s * 0.115, 0.74, 0.13, 0.052], [s * 0.12, 0.5, 0.18, 0.039], [s * 0.12, 0.35, 0.205, 0.037]], 10), 0xffffff, PANTS));
+    out.push(I(shoe(lod, s * 0.12, 0.27, 0.23), 0x1c1c21));
   }
   return out;
 }
@@ -182,7 +236,7 @@ vPal = aBase * max(0.0, 1.0 - dot(aMask, vec4(1.0))) + aShirt * aMask.x + aPants
 `;
 
 export const personMaterial = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
-personMaterial.customProgramCacheKey = () => 'people-1';
+personMaterial.customProgramCacheKey = () => 'people-2';
 personMaterial.onBeforeCompile = (sh) => {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', `#include <common>\n${VERT_HEAD}`)
