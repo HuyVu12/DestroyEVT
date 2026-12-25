@@ -753,8 +753,7 @@ export class World {
         const E = this.crack(piece) * Math.min(30, pressure / burst);
         this.queue.push({ piece, at: spot, velocity: away.clone().multiplyScalar(speed), E });
       } else if (!piece.standing || (piece.part.free ? speed > 0.25 : impulse > def.bond)) {
-        if (piece.standing) this.detach(piece);
-        this.shove(piece, spot, away, speed * piece.mass);
+        this.queue.push({ piece, at: spot, velocity: away.clone().multiplyScalar(speed), E: 0 }); // only pushed; waits its turn like the rest
       } else if (def.sheet && near < 1.5) this.dent(piece, spot, away, 0.05);
     }
   }
@@ -768,6 +767,11 @@ export class World {
       const { piece, at, velocity, E } = this.queue.shift();
       if (piece.gone) continue;
       const def = MATERIALS[piece.mat];
+      if (!E) {
+        if (piece.standing) this.detach(piece);
+        this.shove(piece, at, velocity.clone().normalize(), velocity.length() * piece.mass);
+        continue;
+      }
       if (!this.fracture(piece, at, velocity, E)) {
         this.detach(piece);
         this.shove(piece, at, velocity.clone().normalize(), velocity.length() * piece.mass);

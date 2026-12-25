@@ -277,7 +277,7 @@ export function rocket() {
   return {
     parts, scale: 1, spawn: { x: 15, z: 30, aimY: 22 }, shadow: 45,
     vents: [[...polar(R + 0.2, 1.4, BASE + 28)], [...polar(R + 0.2, 1.1, BASE + 45)], [5.2, PAD + 2.1, -9]],
-    supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 4.5, core: 3.3, barrel: 9 }, tower: { x: gx, z: 0, reach: 2.6, safety: 4, core: 2.6, barrel: 9 }, water: { x: wx, z: wz, reach: 3.2, safety: 4, core: 3.2, barrel: 9 } },
+    supports: { hull: { x: 0, z: 0, reach: 5.3, safety: 8, core: 3.3, barrel: 9 }, tower: { x: gx, z: 0, reach: 2.6, safety: 4, core: 2.6, barrel: 9 }, water: { x: wx, z: wz, reach: 3.2, safety: 4, core: 3.2, barrel: 9 } },
   };
 }
 
