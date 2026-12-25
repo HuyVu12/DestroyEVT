@@ -5,8 +5,9 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MATERIALS, surface, std, def } from './materials.js';
 import { STRIDE, extremePoints, cells, sortSolid } from './meshcut.js';
-import { partGeometry, standingShape } from './destruction.js';
-import { structure, kit } from './models.js';
+import { partGeometry, stockGeometry, standingShape } from './destruction.js';
+import { structure, kit, MODELS } from './models.js';
+import { rocketMaterials } from './rocketlook.js';
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
@@ -55,7 +56,7 @@ async function build(renderer, scene, camera) {
   const [carFile, propFile] = await Promise.all([loader.loadAsync('assets/city/car.glb'), loader.loadAsync('assets/city/props.glb')]);
   const city = (name, extra) => surface('city/' + name, 'webp', extra);
   const brickLike = { sound: 'brick', cut: undefined };
-  Object.assign(MATERIALS, {
+  Object.assign(MATERIALS, rocketMaterials(), {
     stucco: def(city('stucco'), { tile: 2.4, rho: 1500, tough: 9000, hard: 70, burst: 600, bond: 1400, pieces: 7, dust: 0xd9d4c8, ...brickLike, jitter: 0.02 }),
     precast: def(city('precast', { color: 0xc9cbcc }), { tile: 3, rho: 2200, tough: 14000, hard: 130, burst: 1300, bond: 2500, pieces: 6, dust: 0xbab7b0, ...brickLike }),
     facade: def(city('facade', { color: 0xffe6d8 }), { tile: 1.8, rho: 1800, tough: 8000, hard: 90, burst: 700, bond: 1500, pieces: 7, dust: 0xa8674f, ...brickLike, jitter: 0.05 }),
@@ -68,17 +69,22 @@ async function build(renderer, scene, camera) {
   });
 
   // ---------- kinds of things ----------
-  const kinds = {};
+  const kinds = {}, shaded = new Map();
   /** `far`: what is drawn while it sleeps, one geometry per material. */
   const kind = (name, parts, supports = {}, extra = {}) => {
     const bins = new Map(), put = (m, g) => { if (!bins.has(m)) bins.set(m, []); bins.get(m).push(g); };
     const box = new THREE.Box3();
     for (const p of parts) {
       const at = new THREE.Matrix4().compose(new THREE.Vector3(...p.p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.r)), new THREE.Vector3(1, 1, 1));
-      const g = p.s === 'mesh' ? null : partGeometry(p, 1).applyMatrix4(at);
+      const g = p.s === 'mesh' ? null : stockGeometry(p).clone().applyMatrix4(at);
       if (g) { g.computeBoundingBox(); if (!p.inner) box.union(g.boundingBox); } else for (const q of p.pts) box.expandByPoint(new THREE.Vector3(...q).applyMatrix4(at));
       if (extra.far || p.inner) continue;
-      if (g) put(MATERIALS[p.m].material, g);
+      if (g && p.tint) { // own shade: baked into the corners
+        const { material } = MATERIALS[p.m], c = new THREE.Color(p.tint);
+        if (!shaded.has(material)) shaded.set(material, Object.assign(material.clone(), { vertexColors: true }));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+        put(shaded.get(material), g);
+      } else if (g) put(MATERIALS[p.m].material, g);
       else for (const [m, part] of split(p.solid, p.baked)) put(m, part.applyMatrix4(at));
     }
     const far = extra.far || [...bins].map(([material, list]) => ({ material, geometry: mergeGeometries(list) }));
@@ -86,6 +92,9 @@ async function build(renderer, scene, camera) {
     kinds[name] = { name, parts, links, grounded, supports, box, far, ...extra };
   };
   for (const [name, make] of Object.entries(BUILDINGS)) { const { parts, supports } = make(); kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material }); }
+
+  const site = MODELS.rocket();
+  kind('launch', site.parts, site.supports, { enter: true, coarse: (f, use) => simpler(f.geometry, use === 'shade' ? 0.3 : 0.16), near: 14 });
 
   /** A mesh from a file as one breakable part. */
   const scan = (node, how, look) => {
@@ -175,9 +184,8 @@ async function build(renderer, scene, camera) {
       put('bench', X - s * 11, Z + s * (e - 0.4), s > 0 ? 0 : 2);
       put('tree', X + s * (e - 0.3), Z + 6 * s, any([0, 1, 2, 3]));
     }
-    if (!bx && !bz) for (const [x, z] of [[-9, -8], [9, -9], [-10, 8], [8, 9], [0, -11], [1, 12]]) put('tree', x, z, any([0, 1, 2, 3]));
-    if (!bx && !bz) for (let k = 0; k < 4; k++) put('bench', [0, 5, 0, -5][k], [5, 0, -5, 0][k], k);
   }
+  put('launch', 0, 0); // the square in the middle
   // cars along the kerbs and a few in the lanes
   const spots = [];
   for (const k of [-1.5, -0.5, 0.5, 1.5]) for (let u = -70; u <= 70; u += 7.5) for (const s of [1, -1]) {
@@ -202,7 +210,7 @@ async function build(renderer, scene, camera) {
   for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
     const X = bx * PITCH, Z = bz * PITCH;
     sheets.push(flat(BLOCK, BLOCK, X, Z, KERB, pave, 3));
-    if (!bx && !bz) for (const [x, z] of [[-9.6, -9.6], [9.6, -9.6], [-9.6, 9.6], [9.6, 9.6]]) sheets.push(flat(15, 15, x, z, KERB + 0.012, grass, 5));
+    if (!bx && !bz) for (const [w, d, x, z] of [[2.6, 31, -15.7, 0], [2.6, 31, 15.7, 0], [28.8, 1.4, 0, -14.9], [28.8, 1.4, 0, 14.9]]) sheets.push(flat(w, d, x, z, KERB + 0.012, grass, 5));
     for (const [w, d, x, z] of [[BLOCK + 0.3, 0.16, 0, BLOCK / 2 + 0.07], [BLOCK + 0.3, 0.16, 0, -BLOCK / 2 - 0.07], [0.16, BLOCK, BLOCK / 2 + 0.07, 0], [0.16, BLOCK, -BLOCK / 2 - 0.07, 0]]) sheets.push({ material: stone, geometry: new THREE.BoxGeometry(w, KERB * 2 + 0.01, d).translate(X + x, 0, Z + z).toNonIndexed() });
     const solid = new THREE.BoxGeometry(BLOCK + 0.3, KERB, BLOCK + 0.3).translate(X, KERB / 2, Z);
     statics.push({ vertices: Float32Array.from(solid.attributes.position.array), indices: Uint32Array.from(solid.index.array) });
@@ -239,7 +247,7 @@ async function build(renderer, scene, camera) {
   for (const [name, list] of crowd) {
     const k = kinds[name], group = (thin, use) => {
       k[use] = k.far.map((f) => {
-        const mesh = new THREE.InstancedMesh(thin && k.coarse ? k.coarse(f) : f.geometry, f.material, list.length);
+        const mesh = new THREE.InstancedMesh(thin && k.coarse ? k.coarse(f, use) : f.geometry, f.material, list.length);
         mesh.frustumCulled = false; // sorted out by cull()
         mesh.castShadow = use === 'shade';
         mesh.receiveShadow = true;
@@ -285,7 +293,7 @@ async function build(renderer, scene, camera) {
       for (const k of Object.values(kinds)) {
         if (!k.list) continue;
         const near = [], far = [];
-        for (const p of k.list) if (p.on && frustum.intersectsSphere(p.ball)) (k.distant && p.ball.center.distanceTo(eye) - p.ball.radius > gfx.detail ? far : near).push(p);
+        for (const p of k.list) if (p.on && frustum.intersectsSphere(p.ball)) (k.distant && Math.hypot(p.x - eye.x, p.z - eye.z) - (k.near ?? p.ball.radius) > gfx.detail ? far : near).push(p);
         fill(k.close, near);
         if (k.distant) fill(k.distant, far);
       }
@@ -318,7 +326,7 @@ async function build(renderer, scene, camera) {
           return own;
         });
         const supports = {};
-        for (const [name, s] of Object.entries(k.supports)) supports[name + id] = { ...s, x: p.x, z: p.z, owner: this };
+        for (const [name, s] of Object.entries(k.supports)) { v.set(s.x, 0, s.z).applyMatrix4(at); supports[name + id] = { ...s, x: v.x, z: v.z, owner: this }; }
         return { parts, links: k.links, grounded: k.grounded, supports };
       },
     };
@@ -333,10 +341,11 @@ async function build(renderer, scene, camera) {
   // shaders for everything that can appear, before the first frame
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
   const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
-  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign']) {
+  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', ...Object.keys(rocketMaterials())]) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
+    if (MATERIALS[name].shardMaterial) add(new THREE.Mesh(tiny, MATERIALS[name].shardMaterial));
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));
   shellGroup.visible = true;
@@ -351,7 +360,8 @@ async function build(renderer, scene, camera) {
       skip.forEach((o) => o.show(false));
       return {
         parts: [], objects: objects.filter((o) => !skip.has(o)), statics, scale: 1, shadow: 46, follow: true,
-        spawn: { x: 6, z: PITCH / 2, aimX: -30, aimY: 3.2, aimZ: PITCH / 2 + 14 },
+        spawn: { x: 28, z: PITCH / 2 + 2, aimX: 0, aimY: 13, aimZ: 0 },
+        vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),
       };
     },

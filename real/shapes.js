@@ -58,9 +58,9 @@ const made = (pos, nor, uv) => {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return geo;
 };
-function pipe({ pipe: path, r, seg = 8 }) {
+function pipe({ pipe: path, r, seg = 7 }) {
   const curve = new THREE.CatmullRomCurve3(path.map((p) => new THREE.Vector3(...p)));
-  return new THREE.TubeGeometry(curve, Math.max(4, path.length * 4), r, seg).toNonIndexed();
+  return new THREE.TubeGeometry(curve, Math.max(4, path.length * 3), r, seg).toNonIndexed();
 }
 /** `draw` makes the geometry of a plain part. */
 function group({ group: parts }, draw) {

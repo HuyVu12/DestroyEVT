@@ -46,6 +46,15 @@ function boxUV(geo, tile, rect) {
   return geo;
 }
 
+/** Parts with the same key share one geometry. */
+const keyOf = (part) => part.key ?? JSON.stringify([part.s, part.m, part.size, part.rad, part.h, part.seg, part.pts, part.round, part.dent, part.uv, part.sharp, part.look]);
+const stock = new Map(); // geometry of sleeping things, ready for the moment they wake
+/** Prepare a part of something that will sleep; returns its geometry. */
+export function stockGeometry(part) {
+  part.key = keyOf(part);
+  if (!stock.has(part.key)) stock.set(part.key, partGeometry(part, 1));
+  return stock.get(part.key);
+}
 export function partGeometry(part, s) {
   let geo;
   if (part.look) return lookGeometry(part.look, (p) => partGeometry(p, 1)).scale(s, s, s);
@@ -53,7 +62,7 @@ export function partGeometry(part, s) {
     const [w, h, d] = part.size.map((v) => v * s);
     const radius = Math.min(part.round ? part.round * s : 0.012, Math.min(w, h, d) * 0.45);
     geo = part.sharp ? new THREE.BoxGeometry(w, h, d) : part.dent ? new THREE.BoxGeometry(w, h, d, 10, 8, 4) : new RoundedBoxGeometry(w, h, d, 2, radius);
-  } else if (part.s === 'cyl') geo = new THREE.CylinderGeometry(part.rad * s, part.rad * s, part.h * s, Math.max(part.seg, 12));
+  } else if (part.s === 'cyl') geo = new THREE.CylinderGeometry(part.rad * s, part.rad * s, part.h * s, part.sharp ? part.seg : Math.max(part.seg, 12), 1, !!part.sharp); // sharp: a thin bar, its ends are never seen
   else geo = new ConvexGeometry(part.pts.map((p) => v3(p).multiplyScalar(s)));
   if (geo.index) geo = geo.toNonIndexed();
   geo.clearGroups();
@@ -173,8 +182,8 @@ export class World {
           pts: part.pts, solid: part.solid, mesh, mass: part.mass, colliders: [],
         };
       }
-      const key = JSON.stringify([part.s, part.m, part.size, part.rad, part.h, part.seg, part.pts, part.round, part.dent, part.uv, part.sharp, part.look]);
-      if (!geos.has(key)) geos.set(key, partGeometry(part, s));
+      const key = keyOf(part);
+      if (!geos.has(key)) geos.set(key, (s === 1 && stock.get(key)) || partGeometry(part, s));
       const piece = {
         index, part, mat: part.m, standing: true, body: null, gen: 0,
         pos: v3(part.p).multiplyScalar(s),
@@ -1085,7 +1094,7 @@ export class World {
       if (o.isBatchedMesh) o.dispose();
       else if (o.isMesh) o.geometry.dispose();
     });
-    this.geos.forEach((g) => g.dispose());
+    this.geos.forEach((g, key) => stock.get(key) !== g && g.dispose());
     this.events.free();
     this.world.free();
   }

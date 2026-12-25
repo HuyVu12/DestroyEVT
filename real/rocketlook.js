@@ -128,7 +128,10 @@ function gores(g, W, H) {
   for (const y of [0.1, 0.36, 0.64, 0.9]) { g.fillStyle = 'rgba(130,104,64,.13)'; g.fillRect(0, y * H - 4, W, 8); g.fillStyle = 'rgba(228,231,233,.75)'; g.fillRect(0, y * H - 1, W, 2); }
 }
 
-export function rocketMaterials() {
+let made;
+/** Made once: the level and the city share them. */
+export const rocketMaterials = () => (made ??= make());
+function make() {
   const metal = { sound: 'metal' }, sturdy = { rho: 2500, tough: 8e5, hard: 1000, burst: 5000, bond: 2600, sheet: 0.004, ...metal };
   const small = innerWidth * devicePixelRatio < 1300;
   const relief = canvas(256, 512, sheet, false);

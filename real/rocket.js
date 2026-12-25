@@ -30,7 +30,7 @@ export function rocket() {
     make({
       box: (...a) => { k.box(m, ...a); k.parts.at(-1).sharp = true; }, cyl: (...a) => k.cyl(m, ...a),
       /** Straight bar between two points. */
-      bar: (a, b, r, seg = 6) => { const v = b.map((q, i) => q - a[i]), l = Math.hypot(...v); k.cyl(m, ...a.map((q, i) => (q + b[i]) / 2), r, l, 'y', seg); k.parts.at(-1).r = aim(v, l); },
+      bar: (a, b, r, seg = 5) => { const v = b.map((q, i) => q - a[i]), l = Math.hypot(...v); k.cyl(m, ...a.map((q, i) => (q + b[i]) / 2), r, l, 'y', seg); Object.assign(k.parts.at(-1), { r: aim(v, l), sharp: true }); },
     });
     part.look = { group: k.parts };
     return part;
@@ -103,7 +103,7 @@ export function rocket() {
     if (k % 2) for (let i = 0; i < 6; i++) turned('alloy', 0, 0, frame(R - 0.1, y), { from: (i / 6) * TAU, to: ((i + 1) / 6) * TAU, seg: 12, closed: true, inner: true });
     for (const [a, w] of [[0.62, 0.3], [3.93, 0.2]]) { // cable and feed line covers
       const [x, , z] = polar(R + 0.06, a, 0);
-      box('white', x, y + RING / 2, z, 0.16, RING - 0.004, w, { r: [0, -a, 0], round: 0.06 });
+      box('white', x, y + RING / 2, z, 0.16, RING - 0.004, w, { r: [0, -a, 0], sharp: true });
     }
   }
   const top = BASE + RINGS * RING;
@@ -223,7 +223,7 @@ export function rocket() {
       for (let t = 0; t < 4; t++) { const u = -len / 2 + (t * len) / 4; bar([u + 0.03, -0.5, 0], [u + len / 8, 0.5, 0], 0.03); bar([u + len / 8, 0.5, 0], [u + len / 4, -0.5, 0], 0.03); }
     });
     box('grating', cx, y - 0.56, 0, len, 0.05, 1.2, { sharp: true });
-    box('white', to + 0.02 - 0.18, y + 0.1, 0, 0.36, 0.7, 0.8, { round: 0.05 }); // umbilical plate
+    box('white', to + 0.02 - 0.18, y + 0.1, 0, 0.36, 0.7, 0.8, { sharp: true }); // umbilical plate
     for (let t = 0; t < n; t++) {
       const z = -0.36 + t * 0.36, drop = 1.5 + t * 0.25;
       hose(t % 2 ? 'rubber' : 'braid', [0, 1, 2, 3, 4, 5, 6].map((q) => { const u = q / 6; return [from + 0.1 + (len - 0.4) * u, y - 0.6 + 0.5 * u - drop * 4 * u * (1 - u), z]; }), 0.055 + t * 0.012);
