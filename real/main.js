@@ -286,6 +286,10 @@ const fx = {
     decals.push({ d, piece });
     if (decals.length > 160) scene.remove(decals.shift().d);
   },
+  moved(piece, pos, quat) {
+    const turn = piece.quat.clone().multiply(quat.invert());
+    for (const { d, piece: on } of decals) if (on === piece) { d.position.sub(pos).applyQuaternion(turn).add(piece.pos); d.quaternion.premultiply(turn); }
+  },
   undecal(piece) {
     for (let i = decals.length - 1; i >= 0; i--)
       if (decals[i].piece === piece) { scene.remove(decals[i].d); decals.splice(i, 1); }

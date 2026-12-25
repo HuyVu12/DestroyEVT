@@ -114,6 +114,12 @@ async function build(renderer, scene, camera) {
     p.baked = p.loose = [...p.baked.slice(0, -1), inside];
     shell.push(p);
   }
+  for (const p of shell) {
+    const corner = /^(tyre|rim|brake)(Front|Rear)([LR])$/.exec(p.name);
+    if (!corner) continue;
+    // `under`: height of its lowest point; `clearance`: how far the floor of the car can come down
+    Object.assign(p, { wheel: (corner[2] === 'Rear' ? 2 : 0) + (corner[3] === 'R' ? 1 : 0), under: Math.max(0, p.p[1] + Math.min(...p.pts.map((q) => q[1]))), clearance: 0.13 });
+  }
   const farCar = [];
   nodes.find((n) => n.name === 'far').traverse((o) => { if (o.isMesh) farCar.push({ material: o.material.name === 'paint' ? white : look[o.material.name], geometry: unpacked(o.geometry).applyMatrix4(o.matrixWorld) }); });
   kind('car', [...shell, ...machinery()].map((p) => Object.assign(p, { nested: true })), {}, { far: farCar, tinted: white, paint: true });

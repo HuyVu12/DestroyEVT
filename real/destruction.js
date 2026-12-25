@@ -138,6 +138,7 @@ export class World {
     this.sleepers = new Map(); // collider handle -> object
     this.tick = 0;
     this.names = 0;
+    this.stances = new Map(); // owner -> how a car that lost wheels stands
     this.tangled = new Map(); // pair of pieces -> last tick they were inside each other, or -1 once they came apart
     this.events = new RAPIER.EventQueue(true); // Rapier only asks the hooks when it also has somewhere to put events
     this.hooks = { filterContactPair: (a, b) => this.untangle(this.byCollider.get(a), this.byCollider.get(b)), filterIntersectionPair: () => true };
@@ -303,6 +304,7 @@ export class World {
     piece.standing = false;
     if (!piece.part.free) this.wrecked(piece); // a chair that was only pushed is not broken
     this.dirty = true;
+    if (piece.part.wheel !== undefined) this.unsteady = true;
     this.freed.push(piece.pos.clone());
     if (piece.batch) piece.batch.frustumCulled = false; // its bounds no longer hold
     this.fx.undecal(piece);
@@ -702,6 +704,50 @@ export class World {
     }
   }
 
+  /** A car stands on its wheels: where one is gone that corner comes down on whatever is left of it. */
+  slump(dt) {
+    const s = this.scale;
+    if (this.unsteady) {
+      this.unsteady = false;
+      const cars = new Map();
+      for (const p of this.pieces) if (p.part.wheel !== undefined) { if (!cars.has(p.owner)) cars.set(p.owner, []); cars.get(p.owner).push(p); }
+      for (const [owner, wheels] of cars) {
+        const corners = [0, 1, 2, 3].map((k) => {
+          const all = wheels.filter((p) => p.part.wheel === k), left = all.filter((p) => p.standing);
+          return { x: all[0].part.p[0] * s, z: all[0].part.p[2] * s, drop: Math.min(all[0].part.clearance, ...left.map((p) => p.part.under)) };
+        });
+        const mean = (f) => corners.reduce((n, c) => n + f(c), 0) / 4, x = mean((c) => c.x), z = mean((c) => c.z);
+        const slope = (axis, mid) => -mean((c) => (c[axis] - mid) * c.drop) / mean((c) => (c[axis] - mid) ** 2);
+        const to = [-mean((c) => c.drop), slope('x', x), slope('z', z)], old = this.stances.get(owner);
+        if (old ? to.some((v, i) => Math.abs(v - old.to[i]) > 1e-4) : to.some((v) => Math.abs(v) > 1e-3)) this.stances.set(owner, { x, z, to, now: old?.now || [0, 0, 0], speed: old?.speed || [0, 0, 0], busy: true });
+      }
+    }
+    for (const [owner, st] of this.stances) {
+      if (!st.busy) continue;
+      // a stiff, well damped spring: falls, dips a little, rests
+      st.busy = false;
+      st.now.forEach((v, i) => {
+        st.speed[i] += ((st.to[i] - v) * 260 - st.speed[i] * 20) * dt;
+        st.now[i] += st.speed[i] * dt;
+        if (Math.abs(st.to[i] - st.now[i]) > 5e-4 || Math.abs(st.speed[i]) > 5e-3) st.busy = true;
+      });
+      if (!st.busy) st.now = [...st.to];
+      const [y, a, b] = st.now, tilt = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-a, 1, -b).normalize());
+      const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+      for (const p of this.pieces) {
+        if (!p.standing || !p.part.nested || p.owner !== owner) continue;
+        const pos = p.pos.clone(), quat = p.quat.clone();
+        p.pos.set(p.part.p[0] * s - st.x, p.part.p[1] * s, p.part.p[2] * s - st.z).applyQuaternion(tilt);
+        p.pos.x += st.x; p.pos.y += y; p.pos.z += st.z;
+        p.quat.setFromEuler(new THREE.Euler(...p.part.r)).premultiply(tilt);
+        for (const c of p.colliders) { c.setTranslation(p.pos); c.setRotation(p.quat); }
+        if (p.mesh) { p.mesh.position.copy(p.pos); p.mesh.quaternion.copy(p.quat); }
+        else p.batch.setMatrixAt(p.id, m.compose(p.pos, p.quat, one));
+        this.fx.moved?.(p, pos, quat);
+      }
+    }
+  }
+
   /** What the hand can lift: loose or merely standing things up to 25 kg. */
   grabbable(hit) {
     const p = hit?.piece;
@@ -823,6 +869,7 @@ export class World {
       stepped = true;
     }
     if (!stepped) return;
+    this.slump(STEP);
 
     const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
     const landed = [];
