@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { MATERIALS, surface, std, def } from './materials.js';
 
-const canvas = (w, h, draw, color = true) => {
+export const canvas = (w, h, draw, color = true) => {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -84,7 +84,7 @@ const sheet = (g, W, H) => {
 };
 
 /** Height drawn in grey, turned into relief. */
-const bump = (w, h, draw, deep = 3) => canvas(w, h, (g) => {
+export const bump = (w, h, draw, deep = 3) => canvas(w, h, (g) => {
   draw(g, w, h);
   const s = g.getImageData(0, 0, w, h).data, d = g.createImageData(w, h), at = (x, y) => s[(((y + h) % h) * w + ((x + w) % w)) * 4] / 255;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

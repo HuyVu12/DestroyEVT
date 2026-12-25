@@ -74,6 +74,27 @@ ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
 
+/** Hills, woods and a town far away, pale with distance: hides the edge of the world. */
+const horizon = (() => {
+  const W = 4096, H = 288, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), wave = (x, seed) => [[3, 1], [7, 0.5], [17, 0.26], [41, 0.12]].reduce((s, [n, k]) => s + Math.sin((x / W) * Math.PI * 2 * n + seed * n) * k, 0) / 1.9;
+  const ridge = (tone, base, high, seed, rough) => { g.fillStyle = tone; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 2) g.lineTo(x, H - base - (0.5 + 0.5 * wave(x, seed)) * high - (rough ? Math.random() * rough : 0)); g.lineTo(W, H); g.fill(); };
+  ridge('#93a5bb', 90, 96, 1.3, 0); ridge('#7f93a3', 68, 66, 4.1, 1);
+  for (let i = 0; i < 130; i++) { const x = (i < 90 ? rand(0.3, 0.62) : rand(0, 1)) * W, w = rand(8, 30), h = rand(14, i < 90 ? 74 : 34); g.fillStyle = `hsl(210 ${rand(10, 18)}% ${rand(54, 66)}%)`; g.fillRect(x, H - 68 - h, w, h + 68); g.fillStyle = 'rgba(120,136,152,.35)'; for (let y = 6; y < h; y += 6) g.fillRect(x + 2, H - 68 - h + y, w - 4, 2); }
+  ridge('#6b7f74', 54, 20, 2.2, 8); ridge('#54665a', 38, 14, 5.7, 10);
+  const mist = g.createLinearGradient(0, H - 60, 0, H);
+  mist.addColorStop(0, 'rgba(180,196,212,0)'); mist.addColorStop(1, 'rgba(150,165,170,.4)');
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = mist; g.fillRect(0, 0, W, H);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(385, 385, 40, 64, 1, true).translate(0, 16, 0), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  m.renderOrder = -1;
+  scene.add(m);
+  return m;
+})();
+
 const player = new Player(camera);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
@@ -756,14 +777,15 @@ const outside = { sky: null, exposure: 1.15 };
 /** The air hides where the world ends. */
 function haze() {
   const town = targetName === 'city', room = targetName === 'room';
-  scene.fog.near = room ? 1e5 : town ? gfx.far * 0.3 : 90;
-  scene.fog.far = room ? 1e6 : town ? gfx.far * 1.5 : 420;
+  scene.fog.near = room ? 1e5 : town ? gfx.far * 0.3 : 25;
+  scene.fog.far = room ? 1e6 : town ? gfx.far * 1.5 : 1100;
   camera.far = town ? gfx.far * 1.5 : 1000;
   camera.updateProjectionMatrix();
 }
 function dress(indoor) {
-  ground.visible = !indoor && targetName !== 'city';
-  city?.show(targetName === 'city');
+  ground.visible = !indoor && targetName !== 'city' && targetName !== 'car';
+  horizon.visible = ground.visible || targetName === 'car';
+  city?.show(targetName === 'city' || targetName === 'car', targetName);
   if (room) room.shell.visible = indoor;
   haze();
   scene.background = indoor ? room.garden : outside.sky;

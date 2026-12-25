@@ -8,12 +8,14 @@ import { STRIDE, extremePoints, cells, sortSolid } from './meshcut.js';
 import { partGeometry, stockGeometry, standingShape } from './destruction.js';
 import { structure, kit, MODELS } from './models.js';
 import { rocketMaterials } from './rocketlook.js';
+import { turner, DRUM, CONE } from './rocket.js';
+import { tyreMaterial, wheelOf, wrapTyres, flakes, printMaterial, PLATE, sticker } from './carlook.js';
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
 
 const BLOCK = 38, STREET = 13, PITCH = BLOCK + STREET, KERB = 0.15, HALF = PITCH * 1.5 + STREET / 2;
-const PAINTS = [0xa80f16, 0xe8e9ea, 0x15171c, 0x1d3f7a, 0x8d9297, 0xd9a514], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
+const PAINTS = [0x9c0a12, 0xdfe1e3, 0x101216, 0x16356e, 0x868c92, 0xd29a0c], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
 
 // car parts: m how it behaves, mass kg, section m2 that has to crack, wall m a bullet meets
 const CAR = {
@@ -40,10 +42,11 @@ function machinery() {
   b('blackPlastic', -0.42, 0.5, 1.72, 0.2, 0.18, 0.17); for (const x of [-0.48, -0.36]) cyl('brass', x, 0.605, 1.72, 0.012, 0.03, 'y', 8); // battery
   b('alu', 0, 0.42, 2.24, 0.8, 0.3, 0.05); cyl('blackPlastic', 0.2, 0.42, 2.19, 0.12, 0.03, 'z', 12); cyl('blackPlastic', -0.2, 0.42, 2.19, 0.12, 0.03, 'z', 12); // radiator, fans
   b('white', 0.46, 0.52, 1.7, 0.13, 0.15, 0.13); // washer tank
-  b('alu', 0, 0.3, 1.45, 0.3, 0.22, 0.4); cyl('steel', 0, 0.24, 0.2, 0.03, 2.1, 'z', 10); b('steelDark', 0, 0.26, -1.3, 0.24, 0.2, 0.26); // gearbox, shaft, differential
-  cyl('steel', 0.3, 0.17, 0.1, 0.03, 2.6, 'z', 10); cyl('steelDark', 0.3, 0.2, -1.55, 0.09, 0.4, 'z', 12); cyl('chrome', 0.3, 0.2, -1.84, 0.035, 0.2, 'z', 10); // exhaust
+  b('alu', -0.37, 0.3, 1.88, 0.24, 0.2, 0.3); b('steelDark', 0, 0.26, -1.3, 0.24, 0.2, 0.26); // gearbox, rear motor
+  cyl('steelDark', 0.3, 0.075, 0.1, 0.025, 2.9, 'z', 10); cyl('steelDark', 0.3, 0.17, -1.55, 0.09, 0.4, 'z', 12); cyl('steelDark', 0, 0.2, -1.72, 0.03, 0.9, 'x', 10);
+  for (const x of [-0.42, 0.42]) { cyl('steel', x, 0.2, -1.84, 0.042, 0.22, 'z', 20); cyl('blackPlastic', x, 0.2, -1.95, 0.036, 0.004, 'z', 20); } // exhaust
   b('steelDark', -0.3, 0.26, -0.85, 0.5, 0.18, 0.4); // tank
-  for (const z of [1.48, -1.31]) for (const x of [-0.7, 0.7]) { cyl('steel', x, 0.5, z, 0.018, 0.4, 'y', 8); for (let k = 0; k < 5; k++) cyl('paintYellow', x, 0.4 + k * 0.05, z, 0.05, 0.016, 'y', 10); b('steelDark', x * 0.72, 0.3, z, 0.4, 0.04, 0.08); }
+  for (const z of [1.48, -1.31]) for (const x of [-0.7, 0.7]) { cyl('steel', x, 0.5, z, 0.018, 0.4, 'y', 8); for (let k = 0; k < 5; k++) cyl('paintYellow', x, 0.4 + k * 0.05, z, 0.05, 0.016, 'y', 10); b('steelDark', x * 0.85, 0.3, z, 0.22, 0.04, 0.08); }
   return parts.map((p) => ({ ...p, inner: true }));
 }
 
@@ -62,6 +65,7 @@ async function build(renderer, scene, camera) {
     facade: def(city('facade', { color: 0xffe6d8 }), { tile: 1.8, rho: 1800, tough: 8000, hard: 90, burst: 700, bond: 1500, pieces: 7, dust: 0xa8674f, ...brickLike, jitter: 0.05 }),
     shutter: def(city('shutter', { metalness: 0.5 }), { tile: 1.6, rho: 700, tough: 5e5, hard: 700, burst: 300, bond: 700, sheet: 0.001, sound: 'metal' }),
     frame: def(std(0x23272b, 0.45, 0.6), { rho: 900, tough: 3e5, hard: 450, burst: 700, bond: 700, sheet: 0.002, sound: 'metal' }),
+    barrierRed: def(std(0xc2281c, 0.45), { rho: 90, tough: 30000, hard: 30, burst: 250, bond: 200, pieces: 6 }), barrierWhite: def(std(0xd9dad8, 0.45), { rho: 90, tough: 30000, hard: 30, burst: 250, bond: 200, pieces: 6 }),
     cityGlass: { ...MATERIALS.glass, material: std(0x27363d, 0.05, 0.25, { transparent: true, opacity: 0.74, envMapIntensity: 1.5 }) },
     curtain: def(std(0xcfc8b8, 0.95), { rho: 100, tough: 20000, hard: 5, burst: 60, bond: 20, jitter: 0.12 }),
     awning: def(std(0x9c2f28, 0.9), { rho: 120, tough: 20000, hard: 6, burst: 60, bond: 120, jitter: 0.25 }),
@@ -97,11 +101,11 @@ async function build(renderer, scene, camera) {
   kind('launch', site.parts, site.supports, { enter: true, coarse: (f, use) => simpler(f.geometry, use === 'shade' ? 0.3 : 0.16), near: 14 });
 
   /** A mesh from a file as one breakable part. */
-  const scan = (node, how, look) => {
+  const scan = (node, how, look, change = (list) => list) => {
     node.updateMatrixWorld(true);
     const list = [];
     node.traverse((o) => { if (o.isMesh) list.push(Object.assign(new THREE.Mesh(unpacked(o.geometry), look(o.material)), { matrixWorld: o.matrixWorld })); });
-    const materials = [], made = solidFrom(list, materials), solid = prune(sortSolid(made.solid), made.centre, how.prune), broken = MATERIALS[how.m].shardMaterial || MATERIALS[how.m].material;
+    const materials = [], made = solidFrom(change(list), materials), solid = prune(sortSolid(made.solid), made.centre, how.prune), broken = MATERIALS[how.m].shardMaterial || MATERIALS[how.m].material;
     let hulls;
     const all = [...materials, broken];
     return { s: 'mesh', name: node.name, p: made.centre.toArray(), r: [0, 0, 0], solid, pts: extremePoints(solid), get cells() { return (hulls ??= cells(solid, ...(how.hulls || []))); }, baked: all, loose: all, ...how };
@@ -113,13 +117,29 @@ async function build(renderer, scene, camera) {
     trim: tone(0.42, 0.1), metal: tone(0.22, 1), rubber: tone(0.85, 0), glass: tone(0.03, 0.3, { color: 0x1c2529, transparent: true, opacity: 0.62, envMapIntensity: 1.6 }),
     head: tone(0.1, 0.2, { emissive: 0xbfd0ff, emissiveIntensity: 0.7 }), tail: tone(0.15, 0.1, { emissive: 0x500004 }),
   };
-  const gloss = (color) => new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: 0.38, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const tread = tyreMaterial();
+  const print = printMaterial();
+  MATERIALS.plate = def(print, { rho: 1200, tough: 2e5, hard: 300, burst: 500, bond: 150, sheet: 0.001, sound: 'metal', jitter: 0.001 });
+  const gloss = (color) => flakes(new THREE.MeshPhysicalMaterial({ color, vertexColors: true, roughness: 0.4, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.04 }));
   const inside = std(0x1b1c1e, 0.8, 0.3, { vertexColors: true });
   const near = PAINTS.map(gloss), white = gloss(0xffffff);
   const nodes = [...carFile.scene.children], shell = [];
+  const wheels = [], placed = (m) => m.geometry.clone().applyMatrix4(m.matrixWorld), rear = nodes.find((n) => n.name === 'rear');
+  rear.updateMatrixWorld(true);
+  const tail = [], behind = new THREE.Vector3(0, 0, 1);
+  rear.traverse((o) => { if (o.isMesh) tail.push(Object.assign(new THREE.Mesh(unpacked(o.geometry).applyMatrix4(o.matrixWorld), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })))); });
+  const name = sticker(tail, { o: new THREE.Vector3(0, 0.7, -4), x: new THREE.Vector3(-0.42, 0, 0), y: new THREE.Vector3(0, 0.05, 0), dir: behind, rect: [0.02, 0.13, 0.96, 0.24] });
   for (const n of nodes) {
     if (n.name === 'far') continue;
-    const p = scan(n, { hulls: [0.7, 2], ...carKind(n.name) }, (m) => (m.name === 'paint' ? white : look[m.name]));
+    const p = scan(n, { hulls: [0.7, 2], ...carKind(n.name) }, (m) => (m.name === 'paint' ? white : look[m.name]), (list) => {
+      if (n === rear) return [...list, new THREE.Mesh(name, print)];
+      if (!n.name.startsWith('tyre')) return list;
+      return list.map((m) => {
+        const g = placed(m);
+        wheels.push(wheelOf(g));
+        return new THREE.Mesh(wrapTyres(g, wheels.slice(-1))[0], tread);
+      });
+    });
     p.baked = p.loose = [...p.baked.slice(0, -1), inside];
     shell.push(p);
   }
@@ -131,7 +151,17 @@ async function build(renderer, scene, camera) {
   }
   const farCar = [];
   nodes.find((n) => n.name === 'far').traverse((o) => { if (o.isMesh) farCar.push({ material: o.material.name === 'paint' ? white : look[o.material.name], geometry: unpacked(o.geometry).applyMatrix4(o.matrixWorld) }); });
-  kind('car', [...shell, ...machinery()].map((p) => Object.assign(p, { nested: true, weld: 0.03 })), {}, { far: farCar, tinted: white, paint: true, coarse: (f) => simpler(f.geometry, 0.07) });
+  for (const f of [...farCar]) if (f.material === look.rubber) {
+    const [round, rest] = wrapTyres(f.geometry, wheels);
+    f.geometry = rest;
+    farCar.push({ material: tread, geometry: round });
+  }
+  // number plates: the one at the back covers the blank one of the model, the one in front sits on the bumper
+  const tags = kit(), nose = new THREE.Raycaster(new THREE.Vector3(0, 0.33, 5), new THREE.Vector3(0, 0, -1)).intersectObjects(farCar.map((f) => new THREE.Mesh(f.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))), false)[0];
+  tags.box('plate', 0, 0.33, nose.point.z + 0.012, 0.47, 0.1, 0.006, { uv: PLATE, sharp: true });
+  tags.box('plate', 0, 0.315, -1.925, 0.47, 0.1, 0.006, { uv: PLATE, sharp: true, r: [0, Math.PI, 0] });
+  farCar.push({ material: print, geometry: mergeGeometries([name.toNonIndexed(), ...tags.parts.map((p) => { const g = partGeometry(p, 1).rotateY(p.r[1]).translate(...p.p); return g.index ? g.toNonIndexed() : g; })]) });
+  kind('car', [...shell, ...machinery(), ...tags.parts].map((p) => Object.assign(p, { nested: true, weld: 0.03 })), {}, { far: farCar, tinted: white, paint: true, coarse: (f) => simpler(f.geometry, 0.07) });
 
   // street furniture
   const prop = (name) => propFile.scene.children.find((c) => c.name.startsWith(name)), same = (m) => m;
@@ -237,6 +267,34 @@ async function build(renderer, scene, camera) {
   shellGroup.add(sky);
   shellGroup.visible = false;
   scene.add(shellGroup);
+  // the car's test ground: a parking lot
+  const lot = new THREE.Group();
+  {
+    const lines = [], L = 34;
+    for (let k = -5; k <= 5; k++) lines.push(flat(5.6, 0.12, 0, k * 2.8 + 1.4, 0.006, line, 1), flat(5.6, 0.12, 17, k * 2.8 + 1.4, 0.006, line, 1));
+    for (const x of [-2.8, 14.2]) lines.push(flat(0.12, 30.9, x, 0, 0.006, line, 1));
+    for (const [material, list] of [[asphalt, [flat(L * 2, L * 2, 0, 0, 0, asphalt, 4.5)]], [line, lines], [grass, [[400, 366, 0, L + 183], [400, 366, 0, -L - 183], [366, L * 2, L + 183, 0], [366, L * 2, -L - 183, 0]].map(([w, d, x, z]) => flat(w * (w === 400 ? 2 : 1), d, x, z, 0, grass, 5))],
+      [stone, [[L * 2 + 0.4, 0.2, 0, L + 0.1], [L * 2 + 0.4, 0.2, 0, -L - 0.1], [0.2, L * 2, L + 0.1, 0], [0.2, L * 2, -L - 0.1, 0]].map(([w, d, x, z]) => ({ geometry: new THREE.BoxGeometry(w, 0.24, d).translate(x, 0, z).toNonIndexed() }))]]) {
+      const mesh = new THREE.Mesh(mergeGeometries(list.map((f) => f.geometry)), material);
+      mesh.receiveShadow = true;
+      lot.add(mesh);
+    }
+  }
+  lot.visible = false;
+  scene.add(lot);
+  /** Things on the lot that break too. */
+  const clutter = () => {
+    const { parts, box, hull, cyl } = kit(), turned = turner(hull);
+    for (let k = -4; k <= 4; k++) for (const x of [2.95, 19.95]) if (k || x > 9) box('concrete', x, 0.07, k * 2.8, 0.18, 0.14, 1.8, { round: 0.03 });
+    for (const [x, z] of [[-3.6, 2], [-3.6, -2], [-4.4, 3.4], [-4.6, -3.3], [5.2, 3.6], [5.4, -3.5]]) turned('cone', x, z, CONE, { seg: 20, free: true });
+    for (const [x, z, y, m] of [[6.6, -5.6, 0, 'pipeBlue'], [7.25, -5.5, 0, 'paintRed'], [6.95, -6.15, 0, 'pipeBlue'], [6.93, -5.75, 0.885, 'pipeBlue'], [7.7, -6.1, 0, 'pipeBlue']]) turned(m, x, z, DRUM.map(([r, h]) => [r, h + y]), { seg: 24, free: true });
+    for (const s of [0, 1, 2]) { // water-filled road barriers
+      const z = 5.8, x = -2.2 + s * 2.06;
+      hull(s % 2 ? 'barrierWhite' : 'barrierRed', [-0.98, 0.98].flatMap((u) => [[-0.24, 0], [0.24, 0], [0.24, 0.16], [-0.24, 0.16], [0.1, 0.42], [-0.1, 0.42], [0.08, 0.86], [-0.08, 0.86]].map(([w, y]) => [x + u, y, z + w])), { free: true });
+    }
+    cyl('steelDark', 11, 2.6, -7.2, 0.07, 5.2, 'y', 14); box('steelDark', 11, 0.12, -7.2, 0.4, 0.24, 0.4); box('steelDark', 10.4, 5.2, -7.2, 1.3, 0.08, 0.12); box('lamp', 9.95, 5.14, -7.2, 0.5, 0.05, 0.2);
+    return parts;
+  };
 
   // ---------- sleeping copies ----------
   // Each kind is drawn up to three times: close by in full, further away simplified, and simplified again for the shadow map.
@@ -336,19 +394,19 @@ async function build(renderer, scene, camera) {
   (async () => {
     for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts, p.weld); p.cells; }
   })();
-  const show = (on) => { shellGroup.visible = on; };
+  const show = (on, place = 'city') => { shellGroup.visible = on && place === 'city'; lot.visible = on && place === 'car'; };
 
   // shaders for everything that can appear, before the first frame
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
   const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
-  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', ...Object.keys(rocketMaterials())]) {
+  for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', 'barrierRed', 'barrierWhite', 'plate', ...Object.keys(rocketMaterials())]) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
     if (MATERIALS[name].shardMaterial) add(new THREE.Mesh(tiny, MATERIALS[name].shardMaterial));
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));
-  shellGroup.visible = true;
+  shellGroup.visible = lot.visible = true;
   scene.add(warm);
 
   return {
@@ -368,7 +426,7 @@ async function build(renderer, scene, camera) {
     /** One car on the test ground. */
     car() {
       const own = { slot: 0, name: 'car', x: 0, y: 0, z: 0, turn: 1, colour: 0 }, { parts } = Object.assign(objectOf(own), { id: 0 }).unpack();
-      return { parts, scale: 1, spawn: { x: 2.6, z: 4.6, aimY: 0.6 }, shadow: 7 };
+      return { parts: [...parts, ...clutter()], scale: 1, spawn: { x: 4.1, z: 3.5, aimY: 0.55 }, shadow: 10 };
     },
   };
 }

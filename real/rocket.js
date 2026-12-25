@@ -4,21 +4,26 @@ import { kit } from './models.js';
 const PI = Math.PI, TAU = PI * 2;
 const tidy = (v) => Math.round(v * 1e4) / 1e4;
 
+const polar = (r, a, y) => [Math.cos(a) * r, y, Math.sin(a) * r];
+
+/** A profile [[r, y], ...] turned around the vertical through (x, z). One convex solid for the physics. */
+export const turner = (hull) => (m, x, z, profile, { from = 0, to = TAU, seg = 24, skin, inside, turns, closed, ...extra } = {}) => {
+  const steps = to - from < 6 ? 2 : 10, pts = [];
+  for (let i = 0; i <= steps; i++) for (const [r, y] of profile) { const [px, , pz] = polar(Math.max(r, 0.004), from + ((to - from) * i) / steps, 0); pts.push([tidy(x + px), y, tidy(z + pz)]); }
+  const part = hull(m, pts, extra);
+  part.pts = part.pts.map((q) => q.map(tidy));
+  // the drawn copy hangs on the same centre
+  part.look = { lathe: profile.map(([r, y]) => [r, tidy(y - part.p[1])]), from, to, seg, closed, o: [tidy(x - part.p[0]), 0, tidy(z - part.p[2])], ...(turns && { turns }), ...(skin && { skin: [tidy(skin[0] - part.p[1]), skin[1]] }), ...(inside && { inside: [tidy(inside[0] - part.p[1]), ...inside.slice(1)] }) };
+  return part;
+};
+/** An oil drum: [radius, height] from the bottom up. */
+export const DRUM = [[0.01, 0], [0.29, 0], [0.3, 0.02], [0.285, 0.05], [0.285, 0.28], [0.3, 0.3], [0.285, 0.32], [0.285, 0.58], [0.3, 0.6], [0.285, 0.62], [0.285, 0.85], [0.3, 0.87], [0.28, 0.88], [0.27, 0.86], [0.01, 0.86]];
+export const CONE = [[0.2, 0], [0.2, 0.03], [0.15, 0.035], [0.03, 0.68], [0.01, 0.69]];
+
 export function rocket() {
   const { parts, box, cyl, hull } = kit();
   const R = 2.2, WIDE = 2.75, N = 18, PAD = 0.5, BASE = 4.6, RING = 2, RINGS = 23, SKIN = [BASE, 60];
-  const polar = (r, a, y) => [Math.cos(a) * r, y, Math.sin(a) * r];
-
-  /** A profile [[r, y], ...] turned around the vertical through (x, z). One convex solid for the physics. */
-  const turned = (m, x, z, profile, { from = 0, to = TAU, seg = 24, skin, inside, turns, closed, ...extra } = {}) => {
-    const steps = to - from < 6 ? 2 : 10, pts = [];
-    for (let i = 0; i <= steps; i++) for (const [r, y] of profile) { const [px, , pz] = polar(Math.max(r, 0.004), from + ((to - from) * i) / steps, 0); pts.push([tidy(x + px), y, tidy(z + pz)]); }
-    const part = hull(m, pts, extra);
-    part.pts = part.pts.map((q) => q.map(tidy));
-    // the drawn copy hangs on the same centre
-    part.look = { lathe: profile.map(([r, y]) => [r, tidy(y - part.p[1])]), from, to, seg, closed, o: [tidy(x - part.p[0]), 0, tidy(z - part.p[2])], ...(turns && { turns }), ...(skin && { skin: [tidy(skin[0] - part.p[1]), skin[1]] }), ...(inside && { inside: [tidy(inside[0] - part.p[1]), ...inside.slice(1)] }) };
-    return part;
-  };
+  const turned = turner(hull);
   /** A curved panel ring: `n` sheets of thickness `t`. */
   const ring = (m, y0, y1, r0, r1, t, n, extra = {}) => {
     for (let i = 0; i < n; i++)
@@ -262,13 +267,12 @@ export function rocket() {
     for (const y of [-0.3, 0.3]) for (const u of [-0.7, 0, 0.7]) box('lamp', x + Math.cos(turn) * u - Math.sin(turn) * 0.13, PAD + 12.6 + y, z - Math.sin(turn) * u - Math.cos(turn) * 0.13, 0.48, 0.42, 0.04, { r: [0, turn, 0] });
   }
   // things of familiar size, so the scale reads at a glance
-  const drum = [[0.01, 0], [0.29, 0], [0.3, 0.02], [0.285, 0.05], [0.285, 0.28], [0.3, 0.3], [0.285, 0.32], [0.285, 0.58], [0.3, 0.6], [0.285, 0.62], [0.285, 0.85], [0.3, 0.87], [0.28, 0.88], [0.27, 0.86], [0.01, 0.86]];
-  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) turned(j === 1 ? 'paintRed' : 'pipeBlue', 7.2 + i * 0.66, 8.2 + j * 0.66, drum.map(([r, y]) => [r, y + PAD]), { seg: 20 });
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) turned(j === 1 ? 'paintRed' : 'pipeBlue', 7.2 + i * 0.66, 8.2 + j * 0.66, DRUM.map(([r, y]) => [r, y + PAD]), { seg: 20 });
   for (const [x, y, z] of [[10.8, 0.5, 7.2], [11.9, 0.5, 7.2], [11.35, 1.5, 7.2], [11, 0.5, 8.6]]) cluster('wood', x, PAD + y, z, 1, 1, 1, ({ box: b }) => {
     b(0, 0, 0, 0.94, 0.94, 0.94);
     for (const u of [-0.45, 0.45]) for (const s of [-0.48, 0.48]) { b(u, 0, s, 0.1, 1, 0.04); b(0, u, s, 0.8, 0.1, 0.04); b(s, 0, u, 0.04, 1, 0.1); b(s, u, 0, 0.04, 0.1, 0.8); }
   });
-  for (let i = 0; i < 5; i++) turned('cone', 5 + i * 1.7, 11.5, [[0.2, PAD], [0.2, PAD + 0.03], [0.15, PAD + 0.035], [0.03, PAD + 0.68], [0.01, PAD + 0.69]], { seg: 16 });
+  for (let i = 0; i < 5; i++) turned('cone', 5 + i * 1.7, 11.5, CONE.map(([r, y]) => [r, y + PAD]), { seg: 16 });
 
   return {
     parts, scale: 1, spawn: { x: 15, z: 30, aimY: 22 }, shadow: 45,
