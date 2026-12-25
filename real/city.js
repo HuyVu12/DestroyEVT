@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MATERIALS, surface, std, def } from './materials.js';
+import { vertexColoured } from './wall.js';
 import { STRIDE, extremePoints, cells, sortSolid } from './meshcut.js';
 import { partGeometry, stockGeometry, standingShape } from './destruction.js';
 import { structure, kit, MODELS } from './models.js';
@@ -75,7 +76,7 @@ async function build(renderer, scene, camera) {
   });
 
   // ---------- kinds of things ----------
-  const kinds = {}, shaded = new Map();
+  const kinds = {};
   /** `far`: what is drawn while it sleeps, one geometry per material. */
   const kind = (name, parts, supports = {}, extra = {}) => {
     const bins = new Map(), put = (m, g) => { if (!bins.has(m)) bins.set(m, []); bins.get(m).push(g); };
@@ -87,9 +88,8 @@ async function build(renderer, scene, camera) {
       if (extra.far || p.inner) continue;
       if (g && p.tint) { // own shade: baked into the corners
         const { material } = MATERIALS[p.m], c = new THREE.Color(p.tint);
-        if (!shaded.has(material)) shaded.set(material, Object.assign(material.clone(), { vertexColors: true }));
-        g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
-        put(shaded.get(material), g);
+                g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+        put(vertexColoured(material), g);
       } else if (g) put(MATERIALS[p.m].material, g);
       else for (const [m, part] of split(p.solid, p.baked)) put(m, part.applyMatrix4(at));
     }
@@ -411,11 +411,13 @@ async function build(renderer, scene, camera) {
 
   // shaders for everything that can appear, before the first frame
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
+  const coloured = tiny.clone().setAttribute('color', tiny.attributes.normal);
   const add = (o) => warm.add(Object.assign(o, { castShadow: true, receiveShadow: true, frustumCulled: false }));
   for (const name of ['stucco', 'precast', 'facade', 'shutter', 'frame', 'cityGlass', 'curtain', 'awning', 'sign', 'barrierRed', 'barrierWhite', 'plate', 'white', 'concrete', 'steelDark', 'chrome', 'rubber', 'leather', 'blackPlastic', 'steel', 'glass', 'headlight', 'tailLight', ...Object.keys(rocketMaterials())]) {
     const b = new THREE.BatchedMesh(1, 36, 0, MATERIALS[name].material);
     b.setColorAt(b.addInstance(b.addGeometry(tiny)), new THREE.Color(1, 1, 1));
     add(b); add(new THREE.Mesh(tiny, MATERIALS[name].material));
+    if (!MATERIALS[name].material.transparent) add(new THREE.Mesh(coloured, vertexColoured(MATERIALS[name].material))); // welded walls
     if (MATERIALS[name].shardMaterial) add(new THREE.Mesh(tiny, MATERIALS[name].shardMaterial));
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));

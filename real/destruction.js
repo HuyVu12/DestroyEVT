@@ -9,6 +9,7 @@ import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
 import { lookGeometry, breakLook } from './shapes.js';
+import { Wall } from './wall.js';
 import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
 import { crackEnergy, shardCount, speedOf, penetrate, blast, blastReach, dentDepth } from './physics.js';
 
@@ -198,6 +199,22 @@ export class World {
     });
     const m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1), color = new THREE.Color();
     for (const [name, list] of byMat) {
+      const jitter = MATERIALS[name].jitter || 0.03, tone = (p) => color.set(p.part.tint ?? 0xffffff).multiplyScalar(1 + rand(-jitter, jitter));
+      // a building from the city is welded into one mesh per material; panes of glass stay apart, to be drawn back to front
+      if (owner && !MATERIALS[name].material.transparent) {
+        const wall = new Wall(MATERIALS[name].material, list.map((p) => geos.get(p.geoKey)));
+        list.forEach((p, id) => {
+          p.batch = wall;
+          p.id = id;
+          wall.setMatrixAt(id, m.compose(p.pos, p.quat, one));
+          wall.setColorAt(id, tone(p));
+        });
+        const mesh = wall.done();
+        mesh.castShadow = !/glass/i.test(name);
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        continue;
+      }
       const keys = [...new Set(list.map((p) => p.geoKey))];
       const verts = keys.reduce((n, k) => n + geos.get(k).attributes.position.count, 0);
       const mesh = new THREE.BatchedMesh(list.length, verts, 0, MATERIALS[name].material);
@@ -205,12 +222,11 @@ export class World {
       mesh.receiveShadow = true;
       if (owner) { mesh.perObjectFrustumCulled = false; mesh.sortObjects = /glass/i.test(name); } // drawn or skipped as a whole
       const ids = new Map(keys.map((k) => [k, mesh.addGeometry(geos.get(k))]));
-      const jitter = MATERIALS[name].jitter || 0.03;
       for (const p of list) {
         p.batch = mesh;
         p.id = mesh.addInstance(ids.get(p.geoKey));
         mesh.setMatrixAt(p.id, m.compose(p.pos, p.quat, one));
-        mesh.setColorAt(p.id, color.set(p.part.tint ?? 0xffffff).multiplyScalar(1 + rand(-jitter, jitter)));
+        mesh.setColorAt(p.id, tone(p));
       }
       this.group.add(mesh);
     }
