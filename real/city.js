@@ -17,6 +17,7 @@ import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
 import { streetKinds, streetPlan, streetLife } from './street.js';
 import { loadPeople } from './people.js';
+import { cut } from './terrain.js';
 
 const BLOCK = 38, STREET = 13, PITCH = BLOCK + STREET, KERB = 0.15, HALF = PITCH * 1.5 + STREET / 2;
 const PAINTS = [0x9c0a12, 0xdfe1e3, 0x101216, 0x16356e, 0x868c92, 0xd29a0c], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
@@ -260,14 +261,17 @@ async function build(renderer, scene, camera) {
     return { material, geometry: g.toNonIndexed() };
   };
   const asphalt = city('asphalt', { color: 0xb4b4b8 }), pave = city('pave'), grass = city('grass', { color: 0xb8c49a }), line = std(0xd6d6d0, 0.8, 0, { polygonOffset: true, polygonOffsetFactor: -2 }), stone = std(0x9a9a97, 0.85);
-  const sheets = [flat(640, 640, 0, 0, 0, asphalt, 4.5)], statics = [];
+  for (const m of [asphalt, pave, grass, line, stone]) cut(m); // holes show through what the ground is drawn with
+  // blocks stand a kerb above the road; a hole goes down through either
+  const paved = (x, z) => [-1, 0, 1].some((b) => Math.abs(x - b * PITCH) < BLOCK / 2 + 0.15) && [-1, 0, 1].some((b) => Math.abs(z - b * PITCH) < BLOCK / 2 + 0.15);
+  const tiled = (material, tile, tone) => ({ material, uv: (x, z) => [x / tile, -z / tile], tone });
+  const earth = { base: (x, z) => (paved(x, z) ? KERB : 0), surfaces: [tiled(asphalt, 4.5, 0x46474a), tiled(pave, 3, 0x9c968c)], which: (x, z) => (paved(x, z) ? 1 : 0) };
+  const sheets = [flat(640, 640, 0, 0, 0, asphalt, 4.5)];
   for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
     const X = bx * PITCH, Z = bz * PITCH;
     sheets.push(flat(BLOCK, BLOCK, X, Z, KERB, pave, 3));
     if (!bx && !bz) for (const [w, d, x, z] of [[2.6, 31, -15.7, 0], [2.6, 31, 15.7, 0], [28.8, 1.4, 0, -14.9], [28.8, 1.4, 0, 14.9]]) sheets.push(flat(w, d, x, z, KERB + 0.012, grass, 5));
     for (const [w, d, x, z] of [[BLOCK + 0.3, 0.16, 0, BLOCK / 2 + 0.07], [BLOCK + 0.3, 0.16, 0, -BLOCK / 2 - 0.07], [0.16, BLOCK, BLOCK / 2 + 0.07, 0], [0.16, BLOCK, -BLOCK / 2 - 0.07, 0]]) sheets.push({ material: stone, geometry: new THREE.BoxGeometry(w, KERB * 2 + 0.01, d).translate(X + x, 0, Z + z).toNonIndexed() });
-    const solid = new THREE.BoxGeometry(BLOCK + 0.3, KERB, BLOCK + 0.3).translate(X, KERB / 2, Z);
-    statics.push({ vertices: Float32Array.from(solid.attributes.position.array), indices: Uint32Array.from(solid.index.array) });
   }
   for (const k of [-1.5, -0.5, 0.5, 1.5]) for (let u = -HALF; u < HALF; u += 5) {
     const inCross = [-1.5, -0.5, 0.5, 1.5].some((c) => Math.abs(u + 1.2 - c * PITCH) < STREET / 2 + 4);
@@ -462,7 +466,7 @@ async function build(renderer, scene, camera) {
       skip.forEach((o) => o.show(false));
       const driving = life.reset();
       return {
-        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders), statics, scale: 1, shadow: 46, follow: true,
+        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders), ground: earth, scale: 1, shadow: 46, follow: true,
         spawn: { x: PITCH - BLOCK / 2 + 1.6, z: 14, aimX: 0, aimY: 13, aimZ: 0 }, // on the pavement, out of the traffic
         vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),
@@ -471,7 +475,7 @@ async function build(renderer, scene, camera) {
     /** One car on the test ground. */
     car() {
       const own = { slot: 0, name: 'car', x: 0, y: 0, z: 0, turn: 1, colour: 0 }, { parts } = Object.assign(objectOf(own), { id: 0 }).unpack();
-      return { parts: [...parts, ...clutter()], scale: 1, spawn: { x: 4.1, z: 3.5, aimY: 0.55 }, shadow: 10 };
+      return { parts: [...parts, ...clutter()], ground: { surfaces: [tiled(asphalt, 4.5, 0x46474a)] }, scale: 1, spawn: { x: 4.1, z: 3.5, aimY: 0.55 }, shadow: 10 };
     },
   };
 }

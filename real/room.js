@@ -317,7 +317,7 @@ async function build(renderer, scene) {
       mask.image.data.fill(0);
       mask.needsUpdate = true;
       return {
-        parts, statics, scale: 1, spawn: { x: 2.2, z: 2.1, aimY: 0.9, aimX: -1.3, aimZ: -0.9 }, shadow: 4.6,
+        parts, statics, ground: false, scale: 1, spawn: { x: 2.2, z: 2.1, aimY: 0.9, aimX: -1.3, aimZ: -0.9 }, shadow: 4.6, // a floor indoors cannot be dug
         fences: [{ at: [-3.55, 1.6, 0], half: [0.12, 1.6, 2.8] }],
       };
     },

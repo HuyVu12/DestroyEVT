@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { MODELS } from './models.js';
 import { gfx, LEVELS, TOUCH } from './gfx.js';
 import { World, initPhysics } from './destruction.js';
+import { cut } from './terrain.js';
 import { makeUi, ITEMS } from './ui.js';
 import { makeWheel } from './wheel.js';
 import { loadWeapons, grenadeModel, chargeModel, clock as clockFace, maulModel } from './weapons.js';
@@ -79,6 +80,9 @@ const ground = new THREE.Mesh(
 );
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
+cut(ground.material); // holes dug by blasts show through
+// the same ground inside a hole, with the same place in its pictures (the circle's own, repeated)
+const EARTH = { surfaces: [{ material: ground.material, uv: (x, z) => [x / 800 + 0.5, -z / 800 + 0.5], tone: 0x6e675c }] };
 scene.add(ground);
 
 /** Hills, woods and a town far away, pale with distance: hides the edge of the world. */
@@ -234,7 +238,8 @@ function moveChips(dt) {
     if (c.life <= 0) { chips[i] = chips[chips.length - 1]; chips.pop(); continue; }
     c.vel.y -= c.gravity * dt;
     c.pos.addScaledVector(c.vel, dt);
-    if (c.pos.y < 0.01) { c.pos.y = 0.01; c.vel.set(0, 0, 0); }
+    const floor = (world?.ground?.height(c.pos.x, c.pos.z) ?? 0) + 0.01;
+    if (c.pos.y < floor) { c.pos.y = floor; c.vel.set(0, 0, 0); }
     const mesh = c.glow ? litChips : dullChips, n = mesh.count++;
     mesh.setMatrixAt(n, chipAt.compose(c.pos, c.turn, chipSize.setScalar(c.size * Math.min(1, c.life * 3))));
     mesh.setColorAt(n, chipTint.set(c.color).multiplyScalar(c.glow || 1));
@@ -385,6 +390,15 @@ function burn(dt) {
 }
 
 const fx = {
+  /** Earth thrown up out of a new crater: a low ring of dust and a column that hangs. */
+  dirt(at, radius) {
+    const big = Math.min(3, 0.5 + radius * 0.55), near = camera.position.distanceTo(at) < 60;
+    for (let i = 0; i < (near ? 8 + Math.round(radius * 4) : 6); i++)
+      sprite(at, { color: i % 2 ? 0x7a6650 : 0x8e7d66, size: rand(0.3, 0.7) * big, grow: 2.6, life: rand(0.9, 2.2), speed: radius * rand(0.6, 1.6), rise: rand(0.1, 0.5), opacity: 0.55 });
+    for (let i = 0; i < 5; i++) sprite(at.clone().setY(at.y + i * 0.3 * big), { color: 0x4a3a2a, size: rand(0.25, 0.5) * big, grow: 2.2, life: rand(0.5, 1.1), speed: radius * 0.4, rise: rand(2, 4.5), opacity: 0.8 });
+    for (let i = 0; i < 24; i++) chip(at, i % 3 ? 0x4a3524 : 0x6d5a44, 0.02, rand(3, 9), rand(0.5, 1.2), 9.8);
+    play('brick', { vol: Math.min(1, 0.35 + radius * 0.2), rate: 0.45, delay: camera.position.distanceTo(at) / 340 + 0.08, gap: 0.1 });
+  },
   /** A car or a drum has caught: flames lick at it while it hisses. */
   burning(at, fuse) {
     if (fires.length < 8) fires.push({ at: at.clone().setY(Math.max(0.3, at.y)), life: fuse + 5, due: 0, small: true });
@@ -459,7 +473,7 @@ const fx = {
 function scar(at) {
   for (const dir of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) {
     const hit = world.raycast(at.clone(), new THREE.Vector3(...dir));
-    if (hit && !hit.piece && hit.distance < 0.7) fx.mark(scarGeo, dir[1] ? sootMat : scarMat, hit.point, hit.normal, null);
+    if (hit && !hit.piece && hit.distance < 0.7 && !(dir[1] < 0 && world.ground)) fx.mark(scarGeo, dir[1] ? sootMat : scarMat, hit.point, hit.normal, null);
   }
 }
 
@@ -1035,6 +1049,7 @@ async function load(name) {
   dress(name === 'room');
   const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
   following = !!model.follow;
+  model.ground ??= EARTH;
   world = new World(scene, model, fx);
   blasts = []; fires = []; ignited = 0;
   vents = model.vents?.map((p) => new THREE.Vector3(...p)) || [];
@@ -1500,6 +1515,7 @@ function frame(real) {
       surfaceNormal = hit.normal;
       const { m, v } = ARMS.hammer, solid = hit.piece ? materials[hit.piece.mat] : materials.plaster;
       if (hit.piece) world.hit(hit.piece, hit.point, dir, { E: energy(m, v), p: m * v });
+      else if (world.ground && hit.normal.y > 0.5) world.hole(hit.point, 0.55, 0.14); // a sledge breaks the ground
       else fx.mark(craterGeo, craterMat, hit.point, hit.normal, null);
       surfaceNormal = null;
       for (let i = 0; i < 10; i++) chip(hit.point, solid.dust, 0.016, 4, 0.7);

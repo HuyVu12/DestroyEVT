@@ -8,6 +8,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
+import { Terrain, Clods } from './terrain.js';
 import { lookGeometry, breakLook } from './shapes.js';
 import { Wall } from './wall.js';
 import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
@@ -143,7 +144,12 @@ export class World {
     this.fuses = []; // alight, waiting for the bang
     this.freed = []; // where standing parts just left, to wake debris that rested on them
     this.world.integrationParameters.numSolverIterations = gfx.name === 'low' ? 1 : 2;
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0).setFriction(0.9).setCollisionGroups(BIG));
+    // out of doors the ground can be dug; a room has a floor that cannot
+    if (model.ground === false) this.world.createCollider(RAPIER.ColliderDesc.cuboid(200, 0.5, 200).setTranslation(0, -0.5, 0).setFriction(0.9).setCollisionGroups(BIG));
+    else {
+      this.ground = new Terrain(this.group, this.world, RAPIER, BIG, model.ground);
+      this.clods = new Clods(this.group);
+    }
     for (const { vertices, indices } of model.statics || []) this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices).setFriction(0.8).setCollisionGroups(BIG));
     for (const { at, half } of model.fences || []) this.world.createCollider(RAPIER.ColliderDesc.cuboid(...half).setTranslation(...at).setCollisionGroups(FENCE)); // stops the player only
     this.byCollider = new Map();
@@ -766,8 +772,35 @@ export class World {
     }
   }
 
+  /** A crater where a blast of `tnt` kg meets the ground: it digs, throws earth, and what stood on the spot goes down. */
+  crater(at, tnt) {
+    const above = at.y - this.ground.height(at.x, at.z);
+    if (above > 1.8 || above < -1.5 || tnt < 0.04) return;
+    const radius = THREE.MathUtils.clamp(1.25 * Math.cbrt(tnt) * (1 - Math.max(0, above - 0.4) * 0.35), 0.45, 6.5);
+    const depth = THREE.MathUtils.clamp(radius * 0.46, 0.12, 1.8);
+    const surface = this.ground.surface(at.x, at.z), here = new THREE.Vector3(at.x, this.ground.height(at.x, at.z), at.z);
+    this.clods.disturb(at.x, at.z, radius * 1.2);
+    this.ground.dig(at.x, at.z, radius, depth);
+    this.clods.burst(here, radius, surface);
+    this.fx.dirt?.(here, radius);
+    // what lay on the spot drops in, and what stood on it has nothing under it
+    for (const piece of this.resting) if (Math.hypot(piece.pos.x - at.x, piece.pos.z - at.z) < radius * 1.3 && piece.pos.y < here.y + 1.5) this.wake(piece);
+    for (const i of this.grounded) {
+      const piece = this.pieces[i];
+      if (piece?.standing && !piece.gone && Math.hypot(piece.pos.x - at.x, piece.pos.z - at.z) < radius * 0.75 && Math.max(...piece.part.size || [1]) < radius * 2) this.queue.push({ piece, at: here.clone(), velocity: new THREE.Vector3(0, 0.5, 0), E: 0 });
+    }
+  }
+
+  /** A blow on bare ground: a small hollow and a little earth. */
+  hole(at, radius, depth) {
+    if (!this.ground) return;
+    this.ground.dig(at.x, at.z, radius, depth);
+    this.clods.burst(at, radius * 0.7, this.ground.surface(at.x, at.z));
+  }
+
   /** Explosion of `tnt` kg: pressure breaks, impulse throws, both fall off with distance as measured in real tests. */
   explode(at, tnt, only) {
+    if (!only && this.ground) this.crater(at, tnt);
     if (!only) {
       // sleepers wake one per frame, nearest first, as the wave travels: waking several at once stalls the game
       const near = [], reach = Math.min(11, blastReach(tnt, 8));
@@ -1190,7 +1223,7 @@ export class World {
     }
     const at = this.player.translation();
     // debris landing on the player must not press them into the ground
-    const next = { x: at.x + move.x, y: Math.max(0.85, at.y + move.y), z: at.z + move.z };
+    const next = { x: at.x + move.x, y: Math.max((this.ground?.height(at.x + move.x, at.z + move.z) ?? 0) + 0.8, at.y + move.y), z: at.z + move.z };
     this.player.setTranslation(next);
     return { ...next, grounded };
   }
@@ -1261,6 +1294,10 @@ export class World {
   }
 
   step(dt) {
+    if (this.ground) {
+      this.ground.flush();
+      this.clods.update(Math.min(dt, 0.05), (x, z) => this.ground.height(x, z));
+    }
     // one heavy job per frame: swap in a building, or let the blast work on it, or break things
     const wave = this.later[0];
     if (wave && !wave.object.awake) this.rouse(wave.object);
@@ -1355,6 +1392,7 @@ export class World {
 
   destroy(scene) {
     this.dead = true;
+    this.ground?.dispose();
     scene.remove(this.group);
     this.group.traverse((o) => {
       if (o.isBatchedMesh) o.dispose();

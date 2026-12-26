@@ -339,11 +339,13 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
   group.add(shade);
 
   const q = new THREE.Quaternion(), one = V(1, 1, 1), up = V(0, 1, 0), pos = V(), m = new THREE.Matrix4(), size = new THREE.Matrix4(), none = new THREE.Matrix4().makeScale(0, 0, 0);
+  let floor = () => 0; // how high the ground is: pavements stand above the road, and blasts dig both
   function place(v) {
     const { p, axis, road, dir, off } = v;
     // keep to the right of the road
     p.x = axis === 'x' ? v.u : road - dir * off;
     p.z = axis === 'x' ? road + dir * off : v.u;
+    p.y = floor(p.x, p.z);
     const yaw = (axis === 'x' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI) - v.steer;
     p.at.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, yaw), one);
     p.turn = (yaw / Math.PI) * 2;
@@ -354,9 +356,10 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
     w.x = way.axis === 'x' ? w.u : way.fixed;
     w.z = way.axis === 'x' ? way.fixed : w.u;
     w.yaw = Math.atan2(way.axis === 'x' ? w.dir : 0, way.axis === 'z' ? w.dir : 0);
-    w.mat.compose(V(w.x, 0, w.z), q.setFromAxisAngle(up, w.yaw), V(w.squash[0], w.squash[1], w.squash[0]));
-    w.object.box.min.set(w.x - 0.3, 0, w.z - 0.3);
-    w.object.box.max.set(w.x + 0.3, 1.8, w.z + 0.3);
+    w.y = floor(w.x, w.z);
+    w.mat.compose(V(w.x, w.y, w.z), q.setFromAxisAngle(up, w.yaw), V(w.squash[0], w.squash[1], w.squash[0]));
+    w.object.box.min.set(w.x - 0.3, w.y, w.z - 0.3);
+    w.object.box.max.set(w.x + 0.3, w.y + 1.8, w.z + 0.3);
   }
 
   // whoever is knocked off their bike picks themselves up and makes off to the pavement
@@ -389,9 +392,9 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
         f.vel.y -= 9.8 * dt;
         f.at.addScaledVector(f.vel, dt);
         f.tip += f.spin * dt;
-        if (f.at.y <= 0.14 && f.vel.y < 0) { f.at.y = 0.14; f.vel = null; f.tip = -1.5; f.t = 0; play('hit', { vol: 0.25, rate: 0.7 }); }
+        if (f.at.y <= floor(f.at.x, f.at.z) + 0.12 && f.vel.y < 0) { f.at.y = floor(f.at.x, f.at.z) + 0.12; f.vel = null; f.tip = -1.5; f.t = 0; play('hit', { vol: 0.25, rate: 0.7 }); }
       } else if (f.t < 1.1) f.tip = -1.5; // flat on their back
-      else if (f.t < 1.6) { f.tip = -1.5 * (1 - (f.t - 1.1) / 0.5); f.at.y = 0.14 * (1 - (f.t - 1.1) / 0.5); }
+      else if (f.t < 1.6) { f.tip = -1.5 * (1 - (f.t - 1.1) / 0.5); f.at.y = floor(f.at.x, f.at.z) + 0.12 * (1 - (f.t - 1.1) / 0.5); }
       else {
         const dx = f.goal.x - f.at.x, dz = f.goal.z - f.at.z, left = Math.hypot(dx, dz);
         f.tip = 0.14;
@@ -399,7 +402,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
         const step = Math.min(left, 4.2 * dt);
         if (left > 0.05) { f.at.x += (dx / left) * step; f.at.z += (dz / left) * step; }
         else f.down += dt;
-        f.at.y = Math.max(0, f.at.z === f.goal.z && f.at.x === f.goal.x ? 0.15 : 0) + Math.abs(Math.sin(f.t * 11)) * 0.06;
+        f.at.y = floor(f.at.x, f.at.z) + Math.abs(Math.sin(f.t * 11)) * 0.06;
         if (f.down > 0.6) fallen.splice(i, 1);
       }
     }
@@ -426,7 +429,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
       w.ph += dt * speed * (run ? 2.4 : 4.05); // a turn of the legs covers 2.6 m running, 1.55 m walking
       w.amp = run ? 0.75 : 0.42;
       placeWalker(w);
-      if (o.collider) o.collider.setTranslation({ x: w.x, y: 0.9, z: w.z });
+      if (o.collider) o.collider.setTranslation({ x: w.x, y: w.y + 0.9, z: w.z });
     }
     blasts.length = 0;
   }
@@ -448,7 +451,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
     });
     walkers.forEach((w, j) => {
       const live = w.on && !w.object.awake && Math.hypot(w.x - eyeAt.x, w.z - eyeAt.z) < DRAW_FAR;
-      shade.setMatrixAt(list.length + j, live ? size.makeScale(0.8, 1, 0.8).setPosition(w.x, 0.02, w.z) : none);
+      shade.setMatrixAt(list.length + j, live ? size.makeScale(0.8, 1, 0.8).setPosition(w.x, w.y + 0.02, w.z) : none);
       if (live) folk.add(w.mat, w.person, farFrom(w.x, w.z), w.ph, w.amp);
     });
     fallen.forEach((f) => {
@@ -501,6 +504,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
     /** Something exploded at `at`: whoever is close runs. */
     hear(at, tnt) { blasts.push({ x: at.x, z: at.z, reach: tnt > 1 ? 14 : 9 }); },
     update(dt, world, eye) {
+      if (world.ground) floor = (x, z) => world.ground.height(x, z);
       let near = Infinity, pitch = 1;
       honk -= dt;
       eyeAt.copy(eye);
