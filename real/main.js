@@ -333,7 +333,7 @@ const magic = createMagic({
   scene, renderer, sprite, chip, explode, glow,
   world: () => world,
   def: (mat) => materials[mat],
-  ignite(at, life) { if (fires.length < 6) fires.push({ at: at.clone().setY(Math.max(0.15, at.y)), life, due: 0, small: true }); },
+  ignite(at, life) { if (fires.length < 6) fires.push({ at: onGround(at, 0.15), life, due: 0, small: true }); },
   scorch(at, normal, size = 1) { fx.mark(scarGeo, sootMat, at, normal, null, size); },
   indoors: () => targetName === 'room',
   shake: (n) => (trauma = Math.max(trauma, n)),
@@ -354,7 +354,7 @@ const relicsOn = {
   maul: maulModel,
   muzzle: () => muzzleWorld(),
   aim: () => { ray.setFromCamera(pointer, camera); return { origin: ray.ray.origin.clone(), direction: ray.ray.direction.clone() }; },
-  ignite(at, life) { if (fires.length < 6) fires.push({ at: at.clone().setY(Math.max(0.15, at.y)), life, due: 0, small: true }); },
+  ignite(at, life) { if (fires.length < 6) fires.push({ at: onGround(at, 0.15), life, due: 0, small: true }); },
   scorch(at, normal, size = 1) { fx.mark(scarGeo, sootMat, at, normal, null, size); },
   shake: (n) => (trauma = Math.max(trauma, n)),
   punch: (deg) => (punch = calm ? 0 : Math.max(punch, deg)),
@@ -373,15 +373,21 @@ const guns2 = makeGuns2({ ...relicsOn, spot: spotWorld });
 // ---------- burning propellant ----------
 const FIREBALLS = 3; // per launch vehicle; more would only hide the wreck
 let blasts = [], fires = [], ignited = 0;
+/** `at` brought to between `low` and `high` above the ground under it, which a hill raises and a crater or a river bed lowers. */
+function onGround(at, low, high = Infinity) {
+  const floor = world?.ground?.height(at.x, at.z) ?? 0;
+  return at.clone().setY(floor + THREE.MathUtils.clamp(at.y - floor, low, high));
+}
 function burn(dt) {
   for (const b of blasts.splice(0)) {
     explode(b, 5);
     for (let i = 0; i < 14; i++) sprite(b, { color: i % 2 ? 0xff6a14 : 0xffb03a, size: rand(1.6, 3), grow: 2.4, life: rand(0.7, 1.5), speed: 6, rise: 4, glow: 2.6, opacity: 0.85 });
     for (let i = 0; i < 12; i++) sprite(b, { color: 0x24211f, size: rand(2, 3.4), grow: 3, life: rand(3, 5.5), speed: 3.2, rise: 2.6, opacity: 0.6 });
-    fires.push({ at: b.setY(Math.max(0.6, Math.min(b.y, 1.4))), life: 20, due: 0 });
+    fires.push({ at: onGround(b, 0.6, 1.4), life: 20, due: 0 });
   }
   for (const f of fires) {
     f.life -= dt;
+    if ((world?.water?.level(f.at.x, f.at.z) ?? -Infinity) > f.at.y) f.life = 0; // under water it goes out
     if ((f.due -= dt) > 0) continue;
     f.due = 0.09;
     const wide = f.small ? 0.5 : 1.3, at = f.at.clone().add(new THREE.Vector3(rand(-wide, wide), 0, rand(-wide, wide))), k = Math.min(1, f.life / 6) * (f.small ? 0.6 : 1);
@@ -424,7 +430,7 @@ const fx = {
   },
   /** A car or a drum has caught: flames lick at it while it hisses. */
   burning(at, fuse) {
-    if (fires.length < 8) fires.push({ at: at.clone().setY(Math.max(0.3, at.y)), life: fuse + 5, due: 0, small: true });
+    if (fires.length < 8) fires.push({ at: onGround(at, 0.3), life: fuse + 5, due: 0, small: true });
     sweep(500, 2400, fuse, 0.16, 'sawtooth');
     play('metal', { vol: 0.5, rate: 1.6, wet: 0.6 });
   },
@@ -438,7 +444,7 @@ const fx = {
     for (let i = 0; i < 10; i++) sprite(at, { color: i % 2 ? 0xff6a14 : 0xffb03a, size: rand(0.9, 1.7) * size, grow: 2.4, life: rand(0.5, 1.1), speed: 3.5 * size, rise: 3.5, glow: i % 2 ? 1.5 : 0, opacity: i % 2 ? 0.8 : 0.9 });
     for (let i = 0; i < 7; i++) sprite(at, { color: 0x1c1a19, size: rand(1.1, 2) * size, grow: 3, life: rand(2.5, 4.5), speed: 1.6, rise: 2.8, opacity: 0.55 });
     for (let i = 0; i < 24; i++) chip(at, 0xffb347, 0.03, rand(7, 17), rand(0.5, 1.3), 6, 9);
-    if (fires.length < 8) fires.push({ at: at.clone().setY(Math.max(0.3, Math.min(at.y, 1.2))), life: car ? 12 : 6, due: 0, small: !car });
+    if (fires.length < 8) fires.push({ at: onGround(at, 0.3, 1.2), life: car ? 12 : 6, due: 0, small: !car });
     play('metal', { vol: 1, rate: 0.7, wet: 1, delay: 0.05 });
   },
   /** A propellant tank hit the ground. */

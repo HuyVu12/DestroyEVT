@@ -128,8 +128,10 @@ export class Player {
     // a wall takes the speed away, so you do not stick to it or shoot off its end
     if (dt > 0) {
       const rx = (at.x - was.x) / dt, rz = (at.z - was.z) / dt;
-      if (Math.abs(rx) < Math.abs(this.vx) * 0.5) this.vx = rx;
-      if (Math.abs(rz) < Math.abs(this.vz) * 0.5) this.vz = rz;
+      // (judged against what was really asked for: water slows the step, and a steep bank takes some of it)
+      const lost = 0.3 * (world.drag ?? 1);
+      if (Math.abs(rx) < Math.abs(this.vx) * lost) this.vx = rx;
+      if (Math.abs(rz) < Math.abs(this.vz) * lost) this.vz = rz;
     }
     if (at.grounded && this.fall <= 0) {
       if (this.airborne > 0.15) { this.dip = Math.min(0.16, -this.fall * 0.022); this.onLand(-this.fall); }

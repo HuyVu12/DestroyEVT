@@ -1237,6 +1237,8 @@ export class World {
     this.walker = this.world.createCharacterController(0.02);
     this.walker.enableAutostep(0.45, 0.15, false);
     this.walker.enableSnapToGround(0.25);
+    this.walker.setMaxSlopeClimbAngle(0.96); // 55 degrees: out of a crater or up a river bank on foot
+    this.walker.setMinSlopeSlideAngle(0.96);
     this.walker.setApplyImpulsesToDynamicBodies(true);
     this.walker.setCharacterMass(80);
   }
@@ -1245,10 +1247,11 @@ export class World {
   movePlayer(delta) {
     // wading: water holds the legs back, and every step stirs it
     const here = this.player.translation(), level = this.water?.level(here.x, here.z) ?? null, deep = level === null ? 0 : level - (here.y - 0.85);
+    this.drag = deep > 0.25 ? 0.6 : 1;
     if (deep > 0.05) {
       if (!this.wading) { this.wading = true; this.fx.splash?.(new THREE.Vector3(here.x, level, here.z), 0.6); }
       if ((this.stride = (this.stride ?? 0) + Math.hypot(delta.x, delta.z)) > 0.75) { this.stride = 0; this.water.ripple(here.x, here.z, 0.9); this.fx.wade?.(); }
-      if (deep > 0.25) delta = { x: delta.x * 0.6, y: delta.y, z: delta.z * 0.6 };
+      delta = { x: delta.x * this.drag, y: delta.y, z: delta.z * this.drag };
     } else this.wading = false;
     const go = (d) => (this.walker.computeColliderMovement(this.player, d, undefined, PLAYER), this.walker.computedMovement());
     let move = go(delta), grounded = this.walker.computedGrounded();
@@ -1463,7 +1466,10 @@ export class World {
     scene.remove(this.group);
     this.group.traverse((o) => {
       if (o.isBatchedMesh) o.dispose();
-      else if (o.isMesh) o.geometry.dispose();
+      else if (o.isMesh) {
+        o.geometry.dispose();
+        if (o.isInstancedMesh) o.dispose(); // its places and colours are buffers of their own
+      }
     });
     this.geos.forEach((g, key) => stock.get(key) !== g && g.dispose());
     this.events.free();

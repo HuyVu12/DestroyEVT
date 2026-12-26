@@ -94,9 +94,11 @@ const noise = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453
 export class Terrain {
   /**
    * `base(x, z)`: height before any digging. `surfaces`: what lies on top, each `{ material, uv(x, z), tone }`, the material being the very
-   * one the flat ground is drawn with, so an edge does not show; `which(x, z)` picks among them.
+   * one the flat ground is drawn with, so an edge does not show; `which(x, z)` picks among them. `tint`: `{ at(x, z, height), colour }`,
+ * where `at` says how much (0..1) bare earth or rock of that colour shows through, fading in from corner to corner.
    */
-  constructor(group, world, RAPIER, groups, { base = () => 0, surfaces = [PLAIN()], which = () => 0, full = false } = {}) {
+  constructor(group, world, RAPIER, groups, { base = () => 0, surfaces = [PLAIN()], which = () => 0, full = false, tint = null } = {}) {
+    this.tint = tint && { at: tint.at, colour: new THREE.Color(tint.colour) };
     this.group = group; this.world = world; this.RAPIER = RAPIER; this.groups = groups;
     this.surfaces = surfaces; this.which = which; this.full = full;
     const S = N + 1;
@@ -199,9 +201,11 @@ export class Terrain {
       uv.push(...this.surfaces[kind].uv(x, z));
       c.copy(SOIL).lerp(DEEP, smooth(-d, 0.35, 1.4)).multiplyScalar(0.8 + 0.4 * grit);
       if (grit > 0.93) c.copy(STONE);
+      const bare = this.tint ? this.tint.at(x, z, this.base[k]) : 0;
+      if (bare > 0 && Math.abs(d) < 0.02) c.copy(this.tint.colour).multiplyScalar(0.85 + 0.3 * grit);
       colour.push(c.r, c.g, c.b);
       // the top keeps what lay there, breaking up into soil going down or where spoil lies on it
-      torn.push(d < 0 ? smooth(-d + (grit - 0.5) * 0.14, 0.05, 0.24) : smooth(d + (grit - 0.5) * 0.1, 0.02, 0.16));
+      torn.push(Math.max(bare, d < 0 ? smooth(-d + (grit - 0.5) * 0.14, 0.05, 0.24) : smooth(d + (grit - 0.5) * 0.1, 0.02, 0.16)));
       return v;
     };
     // untouched land is drawn four cells at a time: its heights are flat between those points anyway

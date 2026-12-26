@@ -6,7 +6,7 @@ import { kit, MODELS } from './models.js';
 import { turner } from './rocket.js';
 import { gfx } from './gfx.js';
 import { cut } from './terrain.js';
-import { plantKinds, tufts, lotus, footbridge, GRASS, TALL, YELLOW, WHITE, REED } from './plants.js';
+import { plantKinds, leafTexture, bothSidesLit, tufts, lotus, footbridge, GRASS, TALL, YELLOW, WHITE, REED } from './plants.js';
 
 /** A picture painted by `draw(g, random)`, repeatable. */
 function painted(w, h, draw, repeat = true) {
@@ -30,7 +30,7 @@ const strokes = (g, random, n, w, h, colours, length, width, lean) => {
 };
 
 /** A pine bough seen from above: the twig along the middle, needles off both sides, clear around. */
-const bough = () => painted(256, 128, (g, random) => {
+const bough = () => leafTexture(painted(256, 128, (g, random) => {
   g.lineCap = 'round';
   for (let i = 0; i < 520; i++) {
     const t = random(), x = 6 + t * 238, spread = 58 * (1 - t * t * 0.85), side = random() < 0.5 ? -1 : 1, l = spread * (0.45 + random() * 0.55);
@@ -40,7 +40,7 @@ const bough = () => painted(256, 128, (g, random) => {
   }
   g.strokeStyle = '#4a3522'; g.lineWidth = 4;
   g.beginPath(); g.moveTo(0, 64); g.lineTo(232, 64); g.stroke();
-}, false);
+}, false).image);
 
 /** Parts of a pine's crown: whorls of boughs, shorter going up, each drooping a little. */
 function crown(material) {
@@ -171,7 +171,7 @@ const lane = (half, counts, ways) => ({
 
 /** Young rice: three crossed cards of thin blades. */
 function rice(fields) {
-  const blades = painted(128, 128, (g, random) => {
+  const blades = leafTexture(painted(128, 128, (g, random) => {
     g.lineCap = 'round';
     for (let i = 0; i < 46; i++) {
       const x = 64 + (random() - 0.5) * 30, tip = x + (random() - 0.5) * 100, top = 8 + random() * 60;
@@ -179,11 +179,11 @@ function rice(fields) {
       g.lineWidth = 2 + random() * 2;
       g.beginPath(); g.moveTo(x, 128); g.quadraticCurveTo((x + tip) / 2, top, tip, top + 18 + random() * 20); g.stroke();
     }
-  }, false);
+  }, false).image);
   const card = new THREE.PlaneGeometry(0.62, 0.52).translate(0, 0.25, 0);
   const tuft = mergeGeometries([0, 1, 2].map((i) => card.clone().rotateY((i * Math.PI) / 3)));
   for (let i = 0; i < tuft.attributes.normal.count; i++) tuft.attributes.normal.setXYZ(i, 0, 1, 0); // lit as the field is, not as cards
-  const material = cut(new THREE.MeshStandardMaterial({ map: blades, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 }));
+  const material = cut(bothSidesLit(new THREE.MeshStandardMaterial({ map: blades, color: 0xbcc2a6, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 })));
   const group = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   let seed = 3;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -218,7 +218,7 @@ function country({ WALLS, city }) {
   const bank = (x) => -52 + 3 * Math.sin(x / 17) + 1.4 * Math.sin(x / 7 + 2), wide = (x) => 3.4 + 0.6 * Math.sin(x / 11);
   const POND = { x: -30, z: 40, rx: 10, rz: 7 };
   const base = (x, z) => {
-    const d = Math.abs(z - bank(x)), river = 1.35 * (1 - smooth(d, wide(x) - 0.9, wide(x) + 1.3)) * (1 - smooth(Math.abs(x), 62, 74));
+    const d = Math.abs(z - bank(x)), river = 1.35 * (1 - smooth(d, wide(x) - 1.3, wide(x) + 1.7)) * (1 - smooth(Math.abs(x), 62, 74));
     const e = Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz), pond = 1.1 * (1 - smooth(e, 0.62, 1.08));
     return -Math.max(river, pond);
   };
@@ -232,7 +232,6 @@ function country({ WALLS, city }) {
   const group = new THREE.Group();
   const grass = cut(city('grass', { color: 0xb6c48e })), dirt = cut(surface('ground', 'jpg', { color: 0xc09a6e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
   const flooded = cut(std(0x5a6648, 0.06, 0, { polygonOffset: true, polygonOffsetFactor: -3 })), mud = cut(surface('ground', 'jpg', { color: 0x8a7350, roughness: 1 }));
-  const silt = surface('ground', 'jpg', { color: 0x76684c, roughness: 0.9 });
   group.add(sheet(grass, [plane(900, 900, 0, 0, 0, 5)]));
   group.add(sheet(dirt, [plane(R * 2, 6, 0, 0.005, 0, 2.2), plane(4.8, R - 3, 0, 0.005, (R + 3) / 2, 2.2), plane(4.8, R - 3, 0, 0.005, -(R + 3) / 2, 2.2)]));
   group.add(sheet(flooded, PADDIES.map(([x0, x1, z0, z1]) => plane(x1 - x0, z1 - z0, (x0 + x1) / 2, 0.008, (z0 + z1) / 2, 4))));
@@ -318,8 +317,9 @@ function country({ WALLS, city }) {
     plan, group, streets: lane(62, { cars: 2, motos: 7, walkers: 18 }, ways), shadow: 40,
     ground: {
       base,
-      surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(flooded, 4, 0x4f4a32), tiled(silt, 2.4, 0x6a5d42)],
-      which: (x, z) => (base(x, z) < -0.16 ? 3 : road(x, z) ? 1 : wet(x, z) ? 2 : 0),
+      surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(flooded, 4, 0x4f4a32)],
+      which: (x, z) => (road(x, z) ? 1 : wet(x, z) ? 2 : 0),
+      tint: { at: (x, z, y) => smooth(-y + (wave(x * 1.7, z * 1.7) - 0.5) * 0.05, 0.03, 0.22), colour: 0x8a7a58 }, // mud on the banks and bed
       water: [{ level: -0.28, seeds: [-40, 0, 40].map((x) => [x, bank(x)]) }, { level: -0.2, seeds: [[POND.x, POND.z]] }],
     },
     parts: () => footbridge(0, bank(0), wide(0) + 1.9),
@@ -364,7 +364,7 @@ function hills({ WALLS, city }) {
   const { plan, put, bike, car, drum, random } = planner(WALLS, height);
 
   const group = new THREE.Group();
-  const grass = city('grass', { color: 0xaebb86 }), dirt = surface('ground', 'jpg', { color: 0xb89368, roughness: 1 }), stone = surface('ground', 'jpg', { color: 0x9b968c, roughness: 1 });
+  const grass = city('grass', { color: 0xaebb86 }), dirt = surface('ground', 'jpg', { color: 0xb89368, roughness: 1 });
   // the land beyond the square that can be dug
   group.add(sheet(grass, [plane(900, 410, 0, 0, R + 205, 5), plane(900, 410, 0, 0, -R - 205, 5), plane(410, R * 2, R + 205, 0, 0, 5), plane(410, R * 2, -R - 205, 0, 0, 5)]));
 
@@ -410,10 +410,12 @@ function hills({ WALLS, city }) {
   for (const z of [3.6, -3.4]) for (const [lo, hi] of [[-46, -2], [2, 46]]) ways.push({ axis: 'x', fixed: z, lo, hi });
   for (const [x, z] of PADS.slice(0, 6)) ways.push({ axis: 'x', fixed: z + (z > 0 ? -3.2 : 3.2), lo: x - 5, hi: x + 5 });
 
-  const which = (x, z) => (Math.abs(z) < 3.2 ? 1 : steep(x, z) > 0.85 ? 2 : 0);
+  const which = (x, z) => (Math.abs(z) < 3.2 ? 1 : 0);
+  // rock shows through where it is steep, thinning out at the edges
+  const tint = { at: (x, z) => (Math.abs(z) < 3.2 ? 0 : THREE.MathUtils.smoothstep(steep(x, z) + (wave(x / 2.5, z / 2.5) - 0.5) * 0.35, 0.65, 1.15)), colour: 0x8d877d };
   return {
     plan, group, streets: lane(62, { cars: 1, motos: 5, walkers: 12 }, ways), shadow: 44,
-    ground: { base: height, full: true, surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(stone, 3, 0x8d877d)], which },
+    ground: { base: height, full: true, surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55)], which, tint },
     spawn: { x: -8, z: 1, aimX: 9, aimY: 4, aimZ: 14 },
     fences: bounds(66, 40),
     tick: (dt, eye) => plants.tick(eye, 34 + gfx.detail),

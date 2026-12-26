@@ -6,17 +6,53 @@ import { std } from './materials.js';
 import { kit } from './models.js';
 import { cut } from './terrain.js';
 
+/**
+ * A texture of leaves from a canvas. Where nothing is painted it keeps the leaves' own colour under the clear: the small copies the card
+ * uses far off are averages, and averaging in black turned distant grass black.
+ */
+export function leafTexture(canvas) {
+  const { width: w, height: h } = canvas, data = canvas.getContext('2d').getImageData(0, 0, w, h).data, out = new Uint8Array(data.length), cell = Math.min(w, 256);
+  for (let from = 0; from < w; from += cell) {
+    const to = Math.min(w, from + cell), sum = [0, 0, 0];
+    let n = 0;
+    for (let y = 0; y < h; y++) for (let x = from; x < to; x++) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] < 200) continue;
+      sum[0] += data[i]; sum[1] += data[i + 1]; sum[2] += data[i + 2];
+      n++;
+    }
+    for (let y = 0; y < h; y++) for (let x = from; x < to; x++) {
+      const i = (y * w + x) * 4, o = ((h - 1 - y) * w + x) * 4; // the rows of a data texture run upwards
+      for (let c = 0; c < 3; c++) out[o + c] = data[i + 3] ? data[i + c] : sum[c] / (n || 1);
+      out[o + 3] = data[i + 3];
+    }
+  }
+  const t = new THREE.DataTexture(out, w, h);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Cards of leaves are lit by the normals they are given from both sides; turned round, half of every tuft was lit from under the ground. */
+export function bothSidesLit(material) {
+  material.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif');
+  };
+  return material;
+}
+
 function painted(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   let seed = 77;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.lineCap = 'round';
   draw(g, () => (seed = (seed * 16807) % 2147483647) / 2147483647);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  return leafTexture(c);
 }
 const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const pickOf = (random, list) => list[Math.floor(random() * list.length)];
@@ -58,7 +94,7 @@ const bushLeaves = () => painted(256, 256, (g, r) => {
   }
 });
 
-const leafy = (map, color = 0xffffff) => new THREE.MeshStandardMaterial({ map, color, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82 });
+const leafy = (map, color = 0xccd2bc) => bothSidesLit(new THREE.MeshStandardMaterial({ map, color, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.82 }));
 /** A card `length` long from its stem at the origin, arching by `rise` and falling by `droop` towards its tip. */
 function blade(length, width, rise, droop, segments = 6) {
   const g = new THREE.PlaneGeometry(length, width, segments, 1).rotateX(-Math.PI / 2).translate(length / 2, 0, 0), p = g.attributes.position;
@@ -172,7 +208,7 @@ const tuftPictures = () => painted(1280, 256, (g, r) => {
  */
 export function tufts(items) {
   const TILE = 20, group = new THREE.Group(), squares = new Map(), random = rng(61);
-  const material = cut(leafy(tuftPictures(), 0xd8e0c8), true);
+  const material = cut(leafy(tuftPictures(), 0xaab292), true);
   for (const item of items) {
     const key = Math.floor(item[0] / TILE) + ',' + Math.floor(item[2] / TILE);
     if (!squares.has(key)) squares.set(key, []);
