@@ -988,9 +988,9 @@ function haze() {
   camera.updateProjectionMatrix();
 }
 function dress(indoor) {
-  ground.visible = !indoor && targetName !== 'city' && targetName !== 'car';
-  horizon.visible = ground.visible || targetName === 'car';
-  city?.show(targetName === 'city' || targetName === 'car', targetName);
+  ground.visible = !indoor && !CITY.includes(targetName);
+  horizon.visible = !indoor && targetName !== 'city';
+  city?.show(CITY.includes(targetName), targetName);
   if (room) room.shell.visible = indoor;
   haze();
   scene.background = indoor ? room.garden : outside.sky;
@@ -1005,6 +1005,8 @@ function dress(indoor) {
   renderer.toneMappingExposure = indoor ? 4 : outside.exposure;
   bloom.strength = indoor ? 0.12 : 0.55;
 }
+// the places city.js builds
+const CITY = ['city', 'car', 'country', 'hills'];
 async function load(name) {
   if (!physicsReady) return;
   wheel.close();
@@ -1019,9 +1021,9 @@ async function load(name) {
     }
     $('loading').hidden = true;
   }
-  if ((name === 'city' || name === 'car') && !city) {
+  if (CITY.includes(name) && !city) {
     $('loading').hidden = false;
-    $('status').textContent = name === 'car' ? 'Đang lấy xe ra bãi...' : 'Đang dựng thành phố...';
+    $('status').textContent = { car: 'Đang lấy xe ra bãi...', country: 'Đang dựng làng quê...', hills: 'Đang đắp đồi núi...' }[name] ?? 'Đang dựng thành phố...';
     try {
       const { loadCity } = await import('./city.js');
       const made = await loadCity(renderer, scene, camera);
@@ -1047,7 +1049,7 @@ async function load(name) {
   if (world?.held) world.held = null;
   try { world?.destroy(scene); } catch (e) { console.error(e); } // a faulted physics world cannot even be freed
   dress(name === 'room');
-  const model = name === 'room' ? room.model() : name === 'city' ? city.model() : name === 'car' ? city.car() : MODELS[name]();
+  const model = name === 'room' ? room.model() : name === 'car' ? city.car() : CITY.includes(name) ? city.model(name) : MODELS[name]();
   following = !!model.follow;
   model.ground ??= EARTH;
   world = new World(scene, model, fx);
@@ -1529,7 +1531,7 @@ function frame(real) {
 
   updateProjectiles(dt);
   magic.update(dt);
-  if (targetName === 'city' && city) city.update(dt, world, camera.position);
+  if (following && city) city.update(dt, world, camera.position);
   relics.update(dt, weapon, held > 0.18 && w.charge ? levelOf(w) : 0);
   guns2.update(dt, weapon);
   mixLoops();

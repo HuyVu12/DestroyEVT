@@ -1203,7 +1203,7 @@ export class World {
   }
 
   spawnPlayer(x, z) {
-    this.player = this.world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.3).setTranslation(x, 0.9, z).setCollisionGroups(PLAYER));
+    this.player = this.world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.3).setTranslation(x, (this.ground?.height(x, z) ?? 0) + 0.9, z).setCollisionGroups(PLAYER));
     this.walker = this.world.createCharacterController(0.02);
     this.walker.enableAutostep(0.45, 0.15, false);
     this.walker.enableSnapToGround(0.25);

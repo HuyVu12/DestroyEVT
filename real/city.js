@@ -15,7 +15,8 @@ import { tyreMaterial, wheelOf, wrapTyres, flakes, printMaterial, PLATE, sticker
 import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
-import { streetKinds, streetPlan, streetLife } from './street.js';
+import { streetKinds, streetPlan, streetLife, townStreets } from './street.js';
+import { PLACES, placeKinds } from './places.js';
 import { loadPeople } from './people.js';
 import { cut } from './terrain.js';
 
@@ -86,7 +87,7 @@ async function build(renderer, scene, camera) {
     const box = new THREE.Box3();
     for (const p of parts) {
       const at = new THREE.Matrix4().compose(new THREE.Vector3(...p.p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.r)), new THREE.Vector3(1, 1, 1));
-      const g = p.s === 'mesh' ? null : stockGeometry(p).clone().applyMatrix4(at);
+      const g = p.s === 'mesh' ? null : stockGeometry(extra.sharp ? { ...p, sharp: true } : p).clone().applyMatrix4(at); // `sharp`: no rounded edges while it sleeps
       if (g) { g.computeBoundingBox(); if (!p.inner) box.union(g.boundingBox); } else for (const q of p.pts) box.expandByPoint(new THREE.Vector3(...q).applyMatrix4(at));
       if (extra.far || p.inner) continue;
       if (g && p.tint) { // own shade: baked into the corners
@@ -204,6 +205,7 @@ async function build(renderer, scene, camera) {
   }
 
   streetKinds(kind, simpler);
+  placeKinds(kind, scan, simpler);
   for (const p of kinds.bike.parts) p.blows = 'bike';
   for (const [name, m] of [['drumRed', 'paintRed'], ['drumBlue', 'pipeBlue']]) { // fuel drums, left about on the pavements
     const { parts, hull } = kit();
@@ -327,36 +329,6 @@ async function build(renderer, scene, camera) {
   // ---------- sleeping copies ----------
   // Each kind is drawn up to three times: close by in full, further away simplified, and simplified again for the shadow map.
   // Every list only holds what that pass can see, so what is behind the player costs nothing.
-  const crowd = new Map();
-  for (const p of plan) { if (!crowd.has(p.name)) crowd.set(p.name, []); crowd.get(p.name).push(p); }
-  let changed = true;
-  for (const [name, list] of crowd) {
-    const k = kinds[name], group = (thin, use) => {
-      k[use] = k.far.map((f) => {
-        const mesh = new THREE.InstancedMesh(thin && k.coarse ? k.coarse(f, use) : f.geometry, f.material, list.length);
-        mesh.frustumCulled = false; // sorted out by cull()
-        mesh.castShadow = use === 'shade';
-        mesh.receiveShadow = true;
-        mesh.count = 0;
-        mesh.userData.tinted = f.material === k.tinted;
-        if (mesh.userData.tinted) for (let i = 0; i < list.length; i++) mesh.setColorAt(i, new THREE.Color(1, 1, 1));
-        if (use === 'shade') { mesh.onBeforeShadow = () => { mesh.count = mesh.userData.count; }; mesh.onBeforeRender = () => { mesh.count = 0; }; }
-        shellGroup.add(mesh);
-        return mesh;
-      }).filter((m) => use !== 'shade' || !m.material.transparent || (shellGroup.remove(m), false));
-    };
-    group(false, 'close');
-    if (k.coarse) group(true, 'distant');
-    group(true, 'shade');
-    k.list = list;
-    const ball = k.box.getBoundingSphere(new THREE.Sphere());
-    if (name === 'tree') ball.set(new THREE.Vector3(0, 5, 0), 7.5); // its box is only the trunk
-    for (const p of list) {
-      p.at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
-      p.ball = ball.clone().applyMatrix4(p.at);
-      p.tint = new THREE.Color(k.paint ? PAINTS[p.colour] : p.colour);
-    }
-  }
   const fill = (meshes, chosen) => {
     for (const mesh of meshes) {
       chosen.forEach((p, i) => { mesh.setMatrixAt(i, p.at); if (mesh.userData.tinted) mesh.setColorAt(i, p.tint); });
@@ -365,32 +337,7 @@ async function build(renderer, scene, camera) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   };
-  const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), last = new THREE.Matrix4(), lit = new THREE.Vector3(NaN);
-  let lastDetail = 0;
-  /** Choose what each pass draws. `sun`: centre of the shadow map, `reach`: its half width. */
-  const cull = (camera, sun, reach) => {
-    view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const moved = !view.equals(last) || lastDetail !== gfx.detail;
-    if (moved || changed) {
-      last.copy(view);
-      lastDetail = gfx.detail;
-      frustum.setFromProjectionMatrix(view);
-      const eye = camera.position;
-      for (const k of Object.values(kinds)) {
-        if (!k.list) continue;
-        const near = [], far = [];
-        for (const p of k.list) if (p.on && frustum.intersectsSphere(p.ball)) (k.distant && Math.hypot(p.x - eye.x, p.z - eye.z) - (k.near ?? p.ball.radius) > gfx.detail ? far : near).push(p);
-        fill(k.close, near);
-        if (k.distant) fill(k.distant, far);
-      }
-    }
-    if (changed || !lit.equals(sun)) {
-      lit.copy(sun);
-      // a tall house further out still throws its shadow in
-      for (const k of Object.values(kinds)) if (k.list) fill(k.shade, k.list.filter((p) => p.on && Math.hypot(p.ball.center.x - sun.x, p.ball.center.z - sun.z) < reach * 1.42 + p.ball.radius));
-    }
-    changed = false;
-  };
+  let changed = true;
 
   let copies = 0; // every placed copy has its own ladders, so breaking one ladder does not stop the next
   const objectOf = (p) => {
@@ -430,14 +377,85 @@ async function build(renderer, scene, camera) {
     };
     return obj;
   };
-  const objects = plan.map(objectOf);
   const paints = PAINTS.map((c) => new THREE.Color(c));
-  const life = streetLife({ kinds, objects, plan, objectOf, group: shellGroup, paints, PITCH, HALF, people });
+  /**
+   * A laid out place: its copies asleep, what draws them (into `group`) and, where `streets` says so, what moves in it.
+   * `plan` lists what stands where, as `put` writes it.
+   */
+  const stage = (plan, group, streets) => {
+    const byKind = new Map(), drawn = [];
+    for (const p of plan) { if (!byKind.has(p.name)) byKind.set(p.name, []); byKind.get(p.name).push(p); }
+    for (const [name, list] of byKind) {
+      const k = kinds[name], of = (thin, use) => k.far.map((f) => {
+        const mesh = new THREE.InstancedMesh(thin && k.coarse ? k.coarse(f, use) : f.geometry, f.material, list.length);
+        mesh.frustumCulled = false; // sorted out by cull()
+        mesh.castShadow = use === 'shade';
+        mesh.receiveShadow = true;
+        mesh.count = 0;
+        mesh.userData.tinted = f.material === k.tinted;
+        if (mesh.userData.tinted) for (let i = 0; i < list.length; i++) mesh.setColorAt(i, new THREE.Color(1, 1, 1));
+        if (use === 'shade') { mesh.onBeforeShadow = () => { mesh.count = mesh.userData.count; }; mesh.onBeforeRender = () => { mesh.count = 0; }; }
+        group.add(mesh);
+        return mesh;
+      }).filter((m) => use !== 'shade' || !m.material.transparent || (group.remove(m), false));
+      drawn.push({ k, list, close: of(false, 'close'), distant: k.coarse && of(true, 'distant'), shade: of(true, 'shade') });
+      const ball = k.box.getBoundingSphere(new THREE.Sphere());
+      if (name === 'tree') ball.set(new THREE.Vector3(0, 5, 0), 7.5); // its box is only the trunk
+      if (name === 'pine') ball.set(new THREE.Vector3(0, 4, 0), 4.5);
+      for (const p of list) {
+        p.at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
+        p.ball = ball.clone().applyMatrix4(p.at);
+        p.tint = new THREE.Color(k.paint ? PAINTS[p.colour] : p.colour);
+      }
+    }
+    const frustum = new THREE.Frustum(), view = new THREE.Matrix4(), last = new THREE.Matrix4(), lit = new THREE.Vector3(NaN);
+    let lastDetail = 0;
+    /** Choose what each pass draws. `sun`: centre of the shadow map, `reach`: its half width. */
+    const cull = (camera, sun, reach) => {
+      view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      const moved = !view.equals(last) || lastDetail !== gfx.detail;
+      if (moved || changed) {
+        last.copy(view);
+        lastDetail = gfx.detail;
+        frustum.setFromProjectionMatrix(view);
+        const eye = camera.position;
+        for (const d of drawn) {
+          const near = [], far = [];
+          for (const p of d.list) if (p.on && frustum.intersectsSphere(p.ball)) (d.distant && Math.hypot(p.x - eye.x, p.z - eye.z) - (d.k.near ?? p.ball.radius) > gfx.detail ? far : near).push(p);
+          fill(d.close, near);
+          if (d.distant) fill(d.distant, far);
+        }
+      }
+      if (changed || !lit.equals(sun)) {
+        lit.copy(sun);
+        // a tall house further out still throws its shadow in
+        for (const d of drawn) fill(d.shade, d.list.filter((p) => p.on && Math.hypot(p.ball.center.x - sun.x, p.ball.center.z - sun.z) < reach * 1.42 + p.ball.radius));
+      }
+      changed = false;
+    };
+    const objects = plan.map(objectOf);
+    const life = streets && streetLife({ kinds, objects, plan, objectOf, group, paints, people, ...streets });
+    return { group, objects, life, cull, wake() { changed = true; } };
+  };
+  const town = stage(plan, shellGroup, townStreets(PITCH, HALF, BLOCK));
+  // the other places, laid out from the same kinds of things
+  const places = { city: town };
+  for (const [name, make] of Object.entries(PLACES)) {
+    const place = make({ kinds, WALLS, city, scene });
+    places[name] = { ...stage(place.plan, place.group, place.streets), ...place };
+    places[name].group.visible = false;
+    scene.add(place.group);
+  }
   // collision shapes are slow to work out: do it between frames, before the first car is hit
   (async () => {
     for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts, p.weld); p.cells; }
   })();
-  const show = (on, place = 'city') => { shellGroup.visible = on && place === 'city'; lot.visible = on && place === 'car'; };
+  let current = town;
+  const show = (on, place = 'city') => {
+    for (const [name, p] of Object.entries(places)) p.group.visible = on && name === place;
+    lot.visible = on && place === 'car';
+    if (places[place]) { current = places[place]; current.wake(); }
+  };
 
   // shaders for everything that can appear, before the first frame
   const warm = new THREE.Group(), tiny = partGeometry({ s: 'box', m: 'steel', size: [0.01, 0.01, 0.01], sharp: true }, 1);
@@ -452,21 +470,34 @@ async function build(renderer, scene, camera) {
   }
   for (const m of new Set([...kinds.car.parts, ...kinds.tree.parts, ...kinds.lamp.parts, ...kinds.hydrant.parts].flatMap((p) => p.loose || []).concat(near))) add(new THREE.Mesh(tiny.clone().setAttribute('color', tiny.attributes.normal), m));
   for (const side of [THREE.FrontSide, THREE.DoubleSide]) add(new THREE.Mesh(tiny, new THREE.MeshStandardMaterial({ side }))); // handles and other plain parts
-  shellGroup.visible = lot.visible = true;
+  for (const p of Object.values(places)) p.group.visible = true;
+  lot.visible = true;
   scene.add(warm);
 
+  /** A place with what takes part at this quality: fewer cars and trees on a weaker machine. */
+  const take = (place) => {
+    const { objects, life } = places[place];
+    const of = (name) => objects.filter((o) => o.name === name), thin = (list, share) => list.filter((_, i) => i % 10 >= share * 10);
+    const skip = new Set([...thin(of('car'), gfx.cars), ...thin(of('bike'), gfx.cars), ...thin(of('tree'), gfx.trees), ...thin(of('pine'), gfx.trees)]);
+    objects.forEach((o) => o.show(!skip.has(o)));
+    const driving = life ? life.reset() : [];
+    return { objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders) };
+  };
+
   return {
-    show, cull,
-    /** Once a frame in the city: traffic drives, wires follow their poles. */
-    update(dt, world, eye) { life.update(dt, world, eye); },
+    show,
+    cull(camera, sun, reach) { current.cull(camera, sun, reach); },
+    /** Once a frame out of doors: traffic drives, wires follow their poles. */
+    update(dt, world, eye) { current.life?.update(dt, world, eye); },
     async compile() { await compileAhead(renderer, scene, camera); scene.remove(warm); },
-    model() {
-      const cars = objects.filter((o) => o.name === 'car'), trees = objects.filter((o) => o.name === 'tree');
-      const motos = objects.filter((o) => o.name === 'bike'), skip = new Set([...cars.filter((_, i) => i % 10 >= gfx.cars * 10), ...motos.filter((_, i) => i % 10 >= gfx.cars * 10), ...trees.filter((_, i) => i % 10 >= gfx.trees * 10)]);
-      skip.forEach((o) => o.show(false));
-      const driving = life.reset();
+    model(name = 'city') {
+      const { objects, ladders } = take(name);
+      if (name !== 'city') {
+        const { ground, spawn, fences, shadow } = places[name];
+        return { parts: [], objects, ladders, ground, spawn, fences, shadow, scale: 1, follow: true };
+      }
       return {
-        parts: [], objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders), ground: earth, scale: 1, shadow: 46, follow: true,
+        parts: [], objects, ladders, ground: earth, scale: 1, shadow: 46, follow: true,
         spawn: { x: PITCH - BLOCK / 2 + 1.6, z: 14, aimX: 0, aimY: 13, aimZ: 0 }, // on the pavement, out of the traffic
         vents: site.vents.map(([x, y, z]) => [x, y + KERB, z]),
         fences: [[HALF, 0], [-HALF, 0], [0, HALF], [0, -HALF]].map(([x, z]) => ({ at: [x, 5, z], half: [x ? 0.5 : HALF, 5, z ? 0.5 : HALF] })),

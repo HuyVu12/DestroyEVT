@@ -22,7 +22,12 @@ export function cut(material) {
     sh.uniforms.uDug = uniforms.uDug;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundAt;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvGroundAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <project_vertex>', `#include <project_vertex>
+#ifdef USE_INSTANCING
+vGroundAt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+#else
+vGroundAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
+#endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uDug;\nvarying vec3 vGroundAt;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -189,10 +194,13 @@ export class Terrain {
       torn.push(d < 0 ? smooth(-d + (grit - 0.5) * 0.14, 0.05, 0.24) : smooth(d + (grit - 0.5) * 0.1, 0.02, 0.16));
       return v;
     };
-    for (let i = ci; i < ci + CHUNK; i++) for (let j = cj; j < cj + CHUNK; j++) {
+    // untouched land is drawn four cells at a time: its heights are flat between those points anyway
+    let step = this.full ? 4 : 1;
+    if (step > 1) for (let i = ci; i < ci + CHUNK && step > 1; i++) for (let j = cj; j < cj + CHUNK; j++) if (mask.image.data[i * N + j]) { step = 1; break; }
+    for (let i = ci; i < ci + CHUNK; i += step) for (let j = cj; j < cj + CHUNK; j += step) {
       if (!this.full && !mask.image.data[i * N + j]) continue;
-      const kind = this.which(-HALF + (j + 0.5) * CELL, -HALF + (i + 0.5) * CELL);
-      const a = vertex(i, j, kind), b = vertex(i, j + 1, kind), d = vertex(i + 1, j, kind), e = vertex(i + 1, j + 1, kind);
+      const kind = this.which(-HALF + (j + step / 2) * CELL, -HALF + (i + step / 2) * CELL);
+      const a = vertex(i, j, kind), b = vertex(i, j + step, kind), d = vertex(i + step, j, kind), e = vertex(i + step, j + step, kind);
       lists[kind].push(a, d, b, b, d, e);
     }
     if (chunk.mesh) { this.group.remove(chunk.mesh); chunk.mesh.geometry.dispose(); chunk.mesh = null; }
@@ -205,6 +213,16 @@ export class Terrain {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     g.computeVertexNormals();
+    if (this.full) { // untouched ground takes its slope from the heights, so chunks shade alike where they meet
+      const normal = g.attributes.normal, H = (i, j) => this.base[i * S + j] + this.delta[i * S + j], n = new THREE.Vector3();
+      for (const [key, v] of seen) {
+        const k = Math.floor(key / this.surfaces.length), i = Math.floor(k / S), j = k % S;
+        if (Math.abs(this.delta[k]) > 0.012) continue;
+        const i0 = Math.max(0, i - 2), i1 = Math.min(N, i + 2), j0 = Math.max(0, j - 2), j1 = Math.min(N, j + 2);
+        n.set((H(i, j0) - H(i, j1)) / ((j1 - j0) * CELL), 1, (H(i0, j) - H(i1, j)) / ((i1 - i0) * CELL)).normalize();
+        normal.setXYZ(v, n.x, n.y, n.z);
+      }
+    }
     chunk.mesh = new THREE.Mesh(g, this.materials);
     chunk.mesh.receiveShadow = true;
     this.group.add(chunk.mesh);

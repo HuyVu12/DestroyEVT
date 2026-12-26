@@ -261,12 +261,12 @@ export function createMagic(on) {
   const headroom = (at) => !on.indoors() ? 60 : on.world().raycast(at.clone().addScaledVector(UP, 0.4), UP.clone(), true)?.distance ?? 60;
   const floorBelow = (at, up = 0.5) => {
     const from = at.clone().addScaledVector(UP, up);
-    for (let i = 0; i < 60 && from.y > 0; i++, from.y -= 0.2) {
+    for (let i = 0; i < 60 && from.y > -3; i++, from.y -= 0.2) {
       const hit = on.world().raycast(from.clone(), V(0, -1, 0), true);
       if (!hit) break;
       if (hit.distance > 1e-3) return hit.point; // otherwise it started inside something: go down through it
     }
-    return at.clone().setY(0);
+    return at.clone().setY(on.world().ground?.height(at.x, at.z) ?? 0);
   };
   /** Ground in front of the spot that was aimed at: at the foot of a wall, not on the roof above it. */
   const below = (to, normal) => (normal.y > 0.5 ? to.clone() : floorBelow(to.clone().addScaledVector(normal, 0.35), 0.05));

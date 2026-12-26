@@ -154,7 +154,6 @@ export function streetKinds(kind, simpler) {
 /** Where they stand. `put(name, x, z, turn, y, colour)` as in city.js; blocks are `BLOCK` wide, `PITCH` apart. */
 export function streetPlan(put, random, BLOCK, PITCH, KERB) {
   let n = 0;
-  planned.block = BLOCK;
   for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
     const X = bx * PITCH, Z = bz * PITCH;
     for (const s of [1, -1]) {
@@ -165,6 +164,26 @@ export function streetPlan(put, random, BLOCK, PITCH, KERB) {
       if (bx || bz) put('stall', X - s * 4.6, Z + s * (BLOCK / 2 - 1.35), s > 0 ? 0 : 2);
     }
   }
+}
+
+/** What moves in the city: traffic on the grid of roads, walkers on the pavements round every block but the square. */
+export function townStreets(PITCH, HALF, BLOCK) {
+  const ROADS = [-1.5, -0.5, 0.5, 1.5], ways = [];
+  for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
+    if (!bx && !bz) continue;
+    const X = bx * PITCH, Z = bz * PITCH, E = BLOCK / 2 - PEOPLE_LANE;
+    for (const s of [1, -1]) {
+      ways.push({ axis: 'x', fixed: Z + s * E, lo: X - BLOCK / 2 + 2, hi: X + BLOCK / 2 - 2 });
+      ways.push({ axis: 'z', fixed: X + s * E, lo: Z - BLOCK / 2 + 2, hi: Z + BLOCK / 2 - 2 });
+    }
+  }
+  return {
+    HALF, ways, counts: { cars: 6, motos: 16, walkers: 60 }, aside: { car: 2.25, bike: 1.6, pavement: 8.2 },
+    drive(name, i) {
+      const lane = (i * 5 + (name === 'car' ? 0 : 3)) % 16;
+      return { axis: lane < 8 ? 'x' : 'z', road: ROADS[(lane >> 1) % 4] * PITCH, dir: lane % 2 ? 1 : -1 };
+    },
+  };
 }
 
 // ---------- wires ----------
@@ -253,24 +272,21 @@ function wiring(objects, plan, group) {
 }
 
 // ---------- traffic ----------
-const MOTOS = 16, CARS = 6, WALKERS = 60; // most riders, cars and walkers there are; the level's quality takes a share of each
-const FALL_MAX = MOTOS + WALKERS; // people in the air or on the ground at once
 const PEOPLE_LANE = 2.8; // how far in from the block's edge the walking lane runs
 const DRAW_FAR = 110; // walkers further off than this are not drawn
-const planned = { block: 38 }; // set by streetPlan
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
-  const ROADS = [-1.5, -0.5, 0.5, 1.5];
+function traffic({ kinds, objectOf, group, paints, people, HALF, drive, ways, counts, aside }) {
   const list = [], fallen = [], blasts = [];
   const eyeAt = V();
-  const looks = people.people.length;
+  const looks = people.people.length, { cars: CARS, motos: MOTOS, walkers: WALKERS } = counts;
+  const FALL_MAX = MOTOS + WALKERS; // people in the air or on the ground at once
   const rider = (i) => person({ who: i % looks, hat: HAT.helmet, colour: PALETTE.helmet[i % PALETTE.helmet.length] });
   const make = (name, i, of) => {
-    const lane = (i * 5 + (name === 'car' ? 0 : 3)) % 16, axis = lane < 8 ? 'x' : 'z', road = ROADS[(lane >> 1) % 4] * PITCH, dir = lane % 2 ? 1 : -1;
+    const { axis, road, dir } = drive(name, i);
     const p = { name, x: 0, y: 0, z: 0, turn: 0, colour: name === 'car' ? i % paints.length : BIKE_PAINT[i % 3], at: new THREE.Matrix4() };
     const tint = name === 'car' ? paints[p.colour] : new THREE.Color(p.colour);
-    const v = { name, p, tint, axis, road, dir, lane: name === 'car' ? 2.25 : 1.6 + (i % 3) * 0.5, start: -HALF + ((i + 0.37) / of) * HALF * 2, cruise: name === 'car' ? rand(4.5, 6.5) : rand(4.5, 8) };
+    const v = { name, p, tint, axis, road, dir, lane: name === 'car' ? aside.car : aside.bike + (i % 3) * 0.5, start: -HALF + ((i + 0.37) / of) * HALF * 2, cruise: name === 'car' ? rand(4.5, 6.5) : rand(4.5, 8) };
     v.person = name === 'car' ? null : rider(i);
     v.object = objectOf(p);
     // with no one on it, a bike that is hit goes over on its side
@@ -284,16 +300,6 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
   for (let i = 0; i < CARS; i++) make('car', i, CARS);
   for (let i = 0; i < MOTOS; i++) make('bike', i, MOTOS);
 
-  // walkers: two lanes on each side of each block but the square in the middle; each walks to the end of its lane and back
-  const block = planned.block, ways = [];
-  for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
-    if (!bx && !bz) continue;
-    const X = bx * PITCH, Z = bz * PITCH, E = block / 2 - PEOPLE_LANE;
-    for (const s of [1, -1]) {
-      ways.push({ axis: 'x', fixed: Z + s * E, lo: X - block / 2 + 2, hi: X + block / 2 - 2 });
-      ways.push({ axis: 'z', fixed: X + s * E, lo: Z - block / 2 + 2, hi: Z + block / 2 - 2 });
-    }
-  }
   const pedestrian = (i) => {
     const hat = Math.random() < 0.08 ? HAT.helmet : Math.random() < 0.14 ? HAT.cone : HAT.none;
     return person({ who: i % looks, hat, colour: pick(hat === HAT.helmet ? PALETTE.helmet : PALETTE.hat) });
@@ -373,7 +379,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
     v.ridden = false;
     const heading = V(v.axis === 'x' ? v.dir : 0, 0, v.axis === 'z' ? v.dir : 0);
     // the nearer kerb
-    const goal = v.axis === 'x' ? V(v.p.x + rand(-4, 4), 0, v.road + v.dir * 8.2) : V(v.road - v.dir * 8.2, 0, v.p.z + rand(-4, 4));
+    const goal = v.axis === 'x' ? V(v.p.x + rand(-4, 4), 0, v.road + v.dir * aside.pavement) : V(v.road - v.dir * aside.pavement, 0, v.p.z + rand(-4, 4));
     fling(v.p, heading, v.speed, v.person, goal);
     if (fallen.length > FALL_MAX) fallen.shift();
   }
@@ -414,7 +420,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
       if (o.awake) { if (!w.down) knock(w); continue; }
       if (!w.on) continue;
       let threat = null;
-      if (eye.y < 4 && Math.hypot(w.x - eye.x, w.z - eye.z) < 6) threat = eye;
+      if (eye.y - floor(w.x, w.z) < 4 && Math.hypot(w.x - eye.x, w.z - eye.z) < 6) threat = eye;
       for (const b of blasts) if (!threat && Math.hypot(w.x - b.x, w.z - b.z) < b.reach) threat = b;
       if (threat) {
         const along = w.way.axis === 'x' ? w.x - threat.x : w.z - threat.z;
@@ -517,7 +523,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
         const ahead = eyeAhead.copy(eye).sub(pos.set(v.p.x, eye.y, v.p.z)).dot(heading);
         const across = (v.axis === 'x' ? eye.z - v.road : v.road - eye.x) * v.dir; // where they stand, measured like `off`
         let person = false, weaving = false;
-        if (eye.y < 4 && ahead > 0 && ahead < v.front + 8 && across > -1 && across < 7) {
+        if (eye.y - floor(v.p.x, v.p.z) < 4 && ahead > 0 && ahead < v.front + 8 && across > -1 && across < 7) {
           if (v.name === 'car') person = ahead < v.front + 5 && Math.abs(across - v.off) < 1.7;
           else {
             if (Math.abs(across - v.target) < 1.6) {

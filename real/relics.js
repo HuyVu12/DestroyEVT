@@ -434,7 +434,7 @@ export function makeRelics(on) {
       const n = 5 + Math.round(c.level * 8);
       for (let i = 0; i < n; i++) {
         const a = Math.PI * (0.1 + (0.8 * i) / (n - 1)), p = c.m.localToWorld(V(Math.cos(a) * 0.9, Math.sin(a) * 0.9 - 0.62, 0.3 * Math.sin(a)));
-        if (p.y < 0.05) continue;
+        if (p.y < (on.world().ground?.height(p.x, p.z) ?? 0) + 0.05) continue;
         if (knock(p, 0.28 + c.level * 0.3, c.dir, 4000 + 14000 * c.level, 5 + 6 * c.level, c.done, 6)) {
           for (let j = 0; j < 3; j++) chip(p, j ? 0xeaffff : TINT.blade, 0.016, 7, 0.4, 6, 6);
           play('metal', { vol: 0.35, rate: 1.9, gap: 0.07 });

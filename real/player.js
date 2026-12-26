@@ -46,7 +46,7 @@ export class Player {
     this.wantJump = 9;
     this.ladder = null;
     this.noGrab = 0;
-    this.camera.position.set(x, 0.9 + EYE, z);
+    this.camera.position.set(x, world.player.translation().y + EYE, z);
     this.lookAt(aimX, aimY, aimZ);
   }
 
