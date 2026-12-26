@@ -178,7 +178,8 @@ export class Water {
 
   dispose() {
     for (const mesh of this.meshes) if (mesh) { this.group.remove(mesh); mesh.geometry.dispose(); }
-    for (const r of this.rings ?? []) { this.group.remove(r.mesh); r.mesh.material.dispose(); }
+    for (const r of this.rings) { this.group.remove(r.mesh); r.mesh.material.dispose(); }
+    this.rings[0].mesh.geometry.dispose(); // shared by all of them
     this.material.dispose();
     this.normal.dispose();
   }

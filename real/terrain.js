@@ -223,15 +223,14 @@ export class Terrain {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     g.computeVertexNormals();
-    { // untouched ground takes its slope from the heights, so chunks shade alike where they meet
-      const normal = g.attributes.normal, H = (i, j) => this.base[i * S + j] + this.delta[i * S + j], n = new THREE.Vector3();
-      for (const [key, v] of seen) {
-        const k = Math.floor(key / this.surfaces.length), i = Math.floor(k / S), j = k % S;
-        if (Math.abs(this.delta[k]) > 0.012) continue;
-        const i0 = Math.max(0, i - 2), i1 = Math.min(N, i + 2), j0 = Math.max(0, j - 2), j1 = Math.min(N, j + 2);
-        n.set((H(i, j0) - H(i, j1)) / ((j1 - j0) * CELL), 1, (H(i0, j) - H(i1, j)) / ((i1 - i0) * CELL)).normalize();
-        normal.setXYZ(v, n.x, n.y, n.z);
-      }
+    // untouched ground takes its slope from the heights, so chunks shade alike where they meet
+    const normal = g.attributes.normal, H = (i, j) => this.base[i * S + j] + this.delta[i * S + j], n = new THREE.Vector3();
+    for (const [key, v] of seen) {
+      const k = Math.floor(key / this.surfaces.length), i = Math.floor(k / S), j = k % S;
+      if (Math.abs(this.delta[k]) > 0.012) continue;
+      const i0 = Math.max(0, i - 2), i1 = Math.min(N, i + 2), j0 = Math.max(0, j - 2), j1 = Math.min(N, j + 2);
+      n.set((H(i, j0) - H(i, j1)) / ((j1 - j0) * CELL), 1, (H(i0, j) - H(i1, j)) / ((i1 - i0) * CELL)).normalize();
+      normal.setXYZ(v, n.x, n.y, n.z);
     }
     chunk.mesh = new THREE.Mesh(g, this.materials);
     chunk.mesh.receiveShadow = true;
