@@ -102,7 +102,10 @@ export class Player {
 
     this.dip *= Math.exp(-dt * 9);
     this.height += ((crouching ? 0.15 : EYE) - this.height) * (1 - Math.exp(-dt * 12));
-    this.camera.position.set(at.x, at.y + this.height - this.dip, at.z);
+    // on stairs the body goes up a step at a time; the eyes glide
+    const glide = this.airborne === 0 && !this.ladder && Math.abs(at.y - (this.eyeY ?? at.y)) < 0.5;
+    this.eyeY = glide ? this.eyeY + (at.y - this.eyeY) * (1 - Math.exp(-dt * 16)) : at.y;
+    this.camera.position.set(at.x, this.eyeY + this.height - this.dip, at.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 

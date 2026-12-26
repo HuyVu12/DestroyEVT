@@ -163,6 +163,7 @@ export class World {
     this.tick = 0;
     this.names = 0;
     this.barrels = new Set(); // lengths of a tower or rocket that fall as one
+    this.doors = new Map(); // door key -> its parts and how far round it has swung
     this.stances = new Map(); // owner -> how a car that lost wheels stands
     this.tangled = new Map(); // pair of pieces -> last tick they were inside each other, or -1 once they came apart
     this.events = new RAPIER.EventQueue(true); // Rapier only asks the hooks when it also has somewhere to put events
@@ -204,6 +205,7 @@ export class World {
         pts: localPoints(part).map((p) => [p[0] * s, p[1] * s, p[2] * s]),
         geoKey: key, colliders: [], owner,
       };
+      if (part.mass) piece.mass = part.mass; // furniture is mostly air: its box says nothing about its weight
       if (!byMat.has(part.m)) byMat.set(part.m, []);
       byMat.get(part.m).push(piece);
       return piece;
@@ -1178,20 +1180,70 @@ export class World {
 
   /** Slide the player by `delta`, stopping at walls and stepping over rubble. */
   movePlayer(delta) {
-    this.walker.computeColliderMovement(this.player, delta, undefined, PLAYER);
-    const move = this.walker.computedMovement(), at = this.player.translation();
+    const go = (d) => (this.walker.computeColliderMovement(this.player, d, undefined, PLAYER), this.walker.computedMovement());
+    let move = go(delta), grounded = this.walker.computedGrounded();
+    // a move of a few millimetres never finds its way up a step (a sill, a stair): feel ahead with a longer one, and take it only if it climbs
+    const want = Math.hypot(delta.x, delta.z);
+    if (grounded && want > 1e-4 && want < 0.06 && Math.hypot(move.x, move.z) < want * 0.5) {
+      const k = 0.06 / want, further = go({ x: delta.x * k, y: delta.y, z: delta.z * k });
+      if (further.y > 0.02) move = further;
+    }
+    const at = this.player.translation();
     // debris landing on the player must not press them into the ground
     const next = { x: at.x + move.x, y: Math.max(0.85, at.y + move.y), z: at.z + move.z };
     this.player.setTranslation(next);
-    return { ...next, grounded: this.walker.computedGrounded() };
+    return { ...next, grounded };
   }
 
-  /** Doors have to be open when the player gets there. */
+  /** Open a door, or shut it: every part of it turns round its upright, away from whoever stands there. */
+  useDoor(piece) {
+    const { key, x, z } = piece.part.door;
+    let door = this.doors.get(key);
+    if (!door) {
+      const parts = this.pieces.filter((p) => p.part.door?.key === key).map((p) => ({ p, pos: p.pos.clone(), quat: p.quat.clone() }));
+      this.doors.set(key, (door = { parts, x: x * this.scale, z: z * this.scale, angle: 0, to: 0 }));
+    }
+    if (door.to) door.to = 0;
+    else {
+      // shut, the door runs from the hinge along u; turned a right angle it heads along (u.z, -u.x)
+      const at = this.player?.translation() ?? { x: 0, z: 0 }, mid = door.parts[0].pos, ux = mid.x - door.x, uz = mid.z - door.z;
+      door.to = uz * (at.x - mid.x) - ux * (at.z - mid.z) > 0 ? -1.75 : 1.75;
+    }
+    for (const { p } of door.parts) this.fx.undecal(p);
+    return door.to !== 0;
+  }
+
+  doorOpen(piece) {
+    return !!this.doors.get(piece.part.door.key)?.to;
+  }
+
+  swing(dt) {
+    const turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+    for (const door of this.doors.values()) {
+      if (door.angle === door.to) continue;
+      door.angle += Math.sign(door.to - door.angle) * Math.min(Math.abs(door.to - door.angle), dt * 3.2);
+      turn.setFromAxisAngle(up, door.angle);
+      for (const { p, pos, quat } of door.parts) {
+        if (!p.standing || p.gone) continue;
+        p.pos.set(pos.x - door.x, 0, pos.z - door.z).applyQuaternion(turn);
+        p.pos.x += door.x; p.pos.y = pos.y; p.pos.z += door.z;
+        p.quat.multiplyQuaternions(turn, quat);
+        p.batch.setMatrixAt(p.id, m.compose(p.pos, p.quat, one));
+        for (const c of p.colliders) { c.setTranslation(p.pos); c.setRotation(p.quat); }
+      }
+    }
+  }
+
+  /** Buildings have to be real when the player gets there: nearer by the front door, so that it can be opened. */
   visit(dt) {
     if (!this.player || (this.nextVisit = (this.nextVisit || 0) - dt) > 0) return;
     this.nextVisit = 0.2;
     const at = new THREE.Vector3().copy(this.player.translation());
-    for (const o of this.sleepers.values()) if (o.enter && o.box.distanceToPoint(at) < 1.6) return this.rouse(o);
+    for (const o of this.sleepers.values()) {
+      if (!o.enter) continue;
+      const door = o.entrance && Math.hypot(o.entrance.x - at.x, o.entrance.z - at.z) < 3.2;
+      if (o.box.distanceToPoint(at) < (door ? 3 : 1.6)) return this.rouse(o);
+    }
   }
 
   /** Something heavy came down: what lies below takes the blow. */
@@ -1218,6 +1270,7 @@ export class World {
     }
     this.burnDown();
     this.visit(dt);
+    this.swing(dt);
     if (this.dirty) {
       this.dirty = false;
       for (const i of floating(this.links, this.grounded, (n) => this.pieces[n].standing)) this.detach(this.pieces[i]);

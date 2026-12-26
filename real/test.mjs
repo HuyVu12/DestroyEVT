@@ -61,6 +61,33 @@ for (const [name, build] of Object.entries(BUILDINGS)) {
   console.log(name, parts.length, 'parts ok,', columns.length, 'columns');
 }
 
+// every floor can be walked: from the way in, or from the head of the stairs below, to the foot of the next flight
+for (const [name, build] of Object.entries(BUILDINGS)) {
+  const { parts, way } = build(), CELL = 0.1, BODY = 0.29;
+  const boxes = parts.filter((p) => !p.door && !p.ghost).map((p) => { const pts = worldPoints(p); return [0, 1, 2].map((a) => [Math.min(...pts.map((q) => q[a])), Math.max(...pts.map((q) => q[a]))]); });
+  const [hx, hz] = [way.door[0] - 0.545, way.door[1] + 0.7];
+  boxes.push([[hx - 0.2, hx + 0.03], [0, 2.4], [hz - 1.09, hz]]); // the front door, standing open
+  for (let f = 0; f < way.floors; f++) {
+    const floor = f * way.high + 0.17, blocked = new Set(), key = (i, j) => `${i},${j}`;
+    for (const [[x0, x1], [y0, y1], [z0, z1]] of boxes) {
+      if (y1 < floor + 0.25 || y0 > floor + 1.6) continue;
+      for (let i = Math.ceil((x0 - BODY) / CELL); i <= (x1 + BODY) / CELL; i++) for (let j = Math.ceil((z0 - BODY) / CELL); j <= (z1 + BODY) / CELL; j++) blocked.add(key(i, j));
+    }
+    const at = ([x, z]) => [Math.round(x / CELL), Math.round(z / CELL)];
+    const [si, sj] = at(f ? way.top : way.door), [ti, tj] = at(way.bottom), seen = new Set([key(si, sj)]), todo = [[si, sj]];
+    while (todo.length) {
+      const [i, j] = todo.pop();
+      for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+        if (Math.abs(a) > 100 || Math.abs(b) > 100 || seen.has(key(a, b)) || blocked.has(key(a, b))) continue;
+        seen.add(key(a, b));
+        todo.push([a, b]);
+      }
+    }
+    assert.ok(seen.has(key(ti, tj)) && !blocked.has(key(si, sj)), `${name} floor ${f}: no way to the stairs (start ${blocked.has(key(si, sj)) ? 'blocked' : 'free'})`);
+  }
+}
+console.log('walkable floors ok');
+
 // ---------- meshes ----------
 /** Closed box as a solid. */
 function boxSolid(w, h, d) {

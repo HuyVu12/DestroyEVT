@@ -1219,9 +1219,16 @@ for (const type of ['pointerup', 'pointercancel', 'pointerleave']) fireButton.ad
 $('jump').addEventListener('pointerdown', (e) => { e.preventDefault(); player.jump(); });
 
 // picking things up and throwing them
-let aimed = null, lastWeapon = 'pistol';
+let aimed = null, aimedDoor = null, lastWeapon = 'pistol';
 function use() {
   if (world.held) return world.release();
+  if (aimedDoor) {
+    const opening = world.useDoor(aimedDoor);
+    play('wood', { vol: 0.28, rate: opening ? 0.8 : 1.15 });
+    if (opening) sweep(520, 760, 0.45, 0.035, 'sawtooth', 0.06); // the hinge
+    lookFor = 0;
+    return;
+  }
   if (aimed) { world.grab(aimed); play('hit', { vol: 0.25, rate: 1.4 }); }
 }
 function throwHeld() {
@@ -1450,11 +1457,14 @@ function frame(real) {
   if ((lookFor -= real) <= 0) { // ten times a second is plenty
     lookFor = 0.1;
     ray.setFromCamera(pointer, camera);
-    aimed = world.held ? null : world.grabbable(world.raycast(ray.ray.origin.clone(), ray.ray.direction.clone(), true));
-    $('hint').hidden = !(aimed || world.held);
-    $('hint').lastElementChild.textContent = world.held ? 'Thả, hoặc bấm chuột để ném' : 'Cầm lên';
-    $('use').hidden = !(aimed || world.held);
-    $('use').textContent = world.held ? 'Thả' : 'Cầm';
+    const seen = world.held ? null : world.raycast(ray.ray.origin.clone(), ray.ray.direction.clone(), true);
+    aimedDoor = seen?.piece?.part.door && seen.piece.standing && seen.distance < 2.8 ? seen.piece : null;
+    aimed = world.held || aimedDoor ? null : world.grabbable(seen);
+    const can = aimed || aimedDoor || world.held, shut = aimedDoor && world.doorOpen(aimedDoor);
+    $('hint').hidden = !can;
+    $('hint').lastElementChild.textContent = world.held ? 'Thả, hoặc bấm chuột để ném' : aimedDoor ? (shut ? 'Đóng cửa' : 'Mở cửa') : 'Cầm lên';
+    $('use').hidden = !can;
+    $('use').textContent = world.held ? 'Thả' : aimedDoor ? (shut ? 'Đóng' : 'Mở') : 'Cầm';
   }
   if (world.held) {
     ray.setFromCamera(pointer, camera);

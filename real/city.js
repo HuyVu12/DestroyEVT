@@ -71,6 +71,7 @@ async function build(renderer, scene, camera) {
     barrierRed: def(std(0xc2281c, 0.45), { rho: 90, tough: 30000, hard: 30, burst: 250, bond: 200, pieces: 6 }), barrierWhite: def(std(0xd9dad8, 0.45), { rho: 90, tough: 30000, hard: 30, burst: 250, bond: 200, pieces: 6 }),
     cityGlass: { ...MATERIALS.glass, material: std(0x27363d, 0.05, 0.25, { transparent: true, opacity: 0.74, envMapIntensity: 1.5 }) },
     curtain: def(std(0xcfc8b8, 0.95), { rho: 100, tough: 20000, hard: 5, burst: 60, bond: 20, jitter: 0.12 }),
+    floorTile: def(std(0xffffff, 0.3, 0, { map: tiles() }), { tile: 1.2, rho: 2000, tough: 900, hard: 60, burst: 80, bond: 400, sound: 'brick', dust: 0xd8d2c4 }),
     awning: def(std(0x9c2f28, 0.9), { rho: 120, tough: 20000, hard: 6, burst: 60, bond: 120, jitter: 0.25 }),
     sign: def(std(0xffffff, 0.5, 0, { map: signs() }), { rho: 300, tough: 3000, hard: 40, burst: 60, bond: 200, jitter: 0.01 }),
   });
@@ -97,7 +98,10 @@ async function build(renderer, scene, camera) {
     const { links, grounded } = structure(parts, 0.02);
     kinds[name] = { name, parts, links, grounded, supports, box, far, ...extra };
   };
-  for (const [name, make] of Object.entries(BUILDINGS)) { const { parts, supports, ladders } = make(); kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material, ladders }); }
+  for (const [name, make] of Object.entries(BUILDINGS)) {
+    const { parts, supports, ladders } = make();
+    kind(name, parts, supports, { enter: true, tinted: MATERIALS.stucco.material, ladders, entrance: parts.find((p) => p.door?.key === 'front')?.door });
+  }
 
   const site = MODELS.rocket();
   kind('launch', site.parts, site.supports, { enter: true, coarse: (f, use) => simpler(f.geometry, use === 'shade' ? 0.3 : 0.16), near: 14, ladders: site.ladders });
@@ -388,6 +392,7 @@ async function build(renderer, scene, camera) {
     const k = kinds[p.name], q = new THREE.Quaternion(), placed = () => p.at ?? new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
     const uid = '#' + ++copies, obj = {
       name: p.name, enter: k.enter, count: k.parts.length, box: k.box.clone().applyMatrix4(placed()),
+      entrance: k.entrance && new THREE.Vector3(k.entrance.x, 0, k.entrance.z).applyMatrix4(placed()),
       show(on) { p.on = on; changed = true; },
       /** Ladders where this copy stands: the climbing plane, the heights, and the part that holds them. */
       get ladders() {
@@ -408,6 +413,7 @@ async function build(renderer, scene, camera) {
           own.r = [e.x, e.y, e.z];
           if (part.bear) own.bear = part.bear + id;
           if (part.hold) own.hold = part.hold + uid;
+          if (part.door) { v.set(part.door.x, 0, part.door.z).applyMatrix4(at); own.door = { key: part.door.key + uid, x: v.x, z: v.z }; }
           if (part.m === 'stucco' || part.coat) own.tint = p.colour;
           if (part.s === 'mesh') { own.baked = swap(part.baked); own.loose = swap(part.loose); }
           return own;
@@ -542,6 +548,19 @@ function picture(w, h, draw) {
   t.anisotropy = 8;
   return t;
 }
+/** Floor tiles, four to a picture, with their joints. */
+const tiles = () => {
+  const t = picture(256, 256, (g) => {
+    g.fillStyle = '#8f887b';
+    g.fillRect(0, 0, 256, 256);
+    ['#d3c8b5', '#cabfac', '#cfc4b1', '#d7cdbb'].forEach((shade, i) => {
+      g.fillStyle = shade;
+      g.fillRect((i % 2) * 128 + 2, (i >> 1) * 128 + 2, 124, 124);
+    });
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+};
 const signs = () => picture(1024, 1024, (g) => {
   [['PHỞ BÒ', '#8f1d18', '#ffe9b8'], ['CÀ PHÊ', '#2d1f16', '#f1e3cf'], ['TẠP HOÁ', '#14508c', '#ffffff'], ['NHÀ THUỐC', '#e9f1ea', '#11713a'], ['SỬA XE', '#d9a514', '#1a1a1a'], ['BÁNH MÌ', '#c4541c', '#fff4dc']].forEach(([t, back, ink], i) => {
     const y = 1024 - ((i + 1) * 1024) / 6;

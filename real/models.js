@@ -1,5 +1,6 @@
 import { stressRatio } from './physics.js';
 import { rocket } from './rocket.js';
+import { furnish } from './furnish.js';
 
 // Every object is a list of small convex parts. Pure data (no three.js) so node can test it.
 // Part: { s: 'box' | 'cyl' | 'hull', m: material, p: [x, y, z], r: [rx, ry, rz], size | (rad, h, seg) | pts }
@@ -143,8 +144,9 @@ function house() {
   window_('z', -W + 0.1, 0, 1.4);
   window_('z', W - 0.1, 0, 1.4);
   // door
-  for (let i = 0; i < 5; i++) box('wood', -0.36 + i * 0.18, F + 0.99, D - 0.1, 0.178, 1.98, 0.07);
-  cyl('brass', 0.3, F + 1.0, D - 0.04, 0.04, 0.05, 'z', 10);
+  const swing = { door: { key: 'house', x: -0.45, z: D - 0.1 } };
+  for (let i = 0; i < 5; i++) box('wood', -0.36 + i * 0.18, F + 0.99, D - 0.1, 0.178, 1.98, 0.07, swing);
+  cyl('brass', 0.3, F + 1.0, D - 0.04, 0.04, 0.05, 'z', 10, swing);
   box('wood', 0, F + 2.06, D - 0.1, 1.3, 0.12, 0.24);
   // ceiling beams, gable bricks, rafters, tiles
   for (let i = 0; i < 7; i++) box('wood', -2.7 + i * 0.9, wallTop + 0.06, 0, 0.12, 0.12, 2 * D);
@@ -191,6 +193,7 @@ function house() {
   box('fabric', 1.7, F + 0.2, 0.4, 1.6, 0.4, 0.7);
   box('fabric', 1.7, F + 0.65, 0.68, 1.6, 0.5, 0.16);
   for (const s of [-1, 1]) box('fabric', 1.7 + s * 0.72, F + 0.5, 0.33, 0.16, 0.2, 0.54);
+  furnish(parts, { kind: 'corner', x: 0, z: -0.91, y: F, turn: 1, ceil: wallTop - F, seed: 7 }); // against the back wall
   return { parts, scale: 1, spawn: { x: 4.5, z: 9.5, aimY: 1.8 }, shadow: 10, supports: { walls: { x: 0, z: 0, reach: 5, safety: 3 } } };
 }
 

@@ -44,6 +44,8 @@ const metal = { sound: 'metal' };
 
 export const MATERIALS = {
   plaster: def(std(0xd8d4cc, 1), { sound: 'brick', dust: 0xd6d1c8 }),
+  cloth: def(std(0xffffff, 0.95), { rho: 90, tough: 20000, hard: 6, burst: 500, bond: 300, dust: 0xb9b4a8 }), // upholstery and bedding, coloured by tint
+  lamp: def(std(0xfff1cf, 0.4, 0, { emissive: 0xffdf9a, emissiveIntensity: 1.4 }), { cut: 'radial', rho: 600, tough: 60, hard: 40, burst: 20, bond: 30, pieces: 6, sound: 'glass' }),
   brick: def(surface('brick', 'jpg'), { tile: 0.9, rho: 1900, tough: 8000, hard: 90, burst: 700, bond: 900, pieces: 5, sound: 'brick', dust: 0xb0735a, jitter: 0.18 }),
   concrete: def(surface('ground', 'jpg'), { tile: 1.6, rho: 2400, tough: 14000, hard: 150, burst: 2500, bond: 4000, sound: 'brick', dust: 0xb5b1a8 }),
   roof: def(surface('roof', 'jpg', { color: 0xd8a090 }), { tile: 1.2, rho: 1900, tough: 1500, hard: 60, burst: 90, bond: 150, pieces: 5, sound: 'brick', dust: 0xa5634c, jitter: 0.12 }),

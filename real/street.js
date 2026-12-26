@@ -162,7 +162,7 @@ export function streetPlan(put, random, BLOCK, PITCH, KERB) {
       const park = (t, many) => { for (let i = 0; i < many; i++) if (random() < 0.85) put('bike', X + t + i * 0.78, Z + s * (BLOCK / 2 - 2.1 + random() * 0.15), s > 0 ? 0 : 2, KERB, BIKE_PAINT[Math.floor(random() * 3)]); };
       park(s * 2.2, 4);
       park(-s * 14.6, 3);
-      if (bx || bz) put('stall', X - s * 4.6, Z + s * (BLOCK / 2 - 2), s > 0 ? 0 : 2);
+      if (bx || bz) put('stall', X - s * 4.6, Z + s * (BLOCK / 2 - 1.35), s > 0 ? 0 : 2);
     }
   }
 }

@@ -51,6 +51,9 @@ Trạng thái ghi ngày 2026-12-25.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
 - `street.js`: cột điện và dây điện (dây chùng xuống khi cột đổ), xe máy, quán vỉa hè, ô tô và xe máy chạy trên đường, tiếng phố.
 - Xe đang chạy vẫn là vật "ngủ" (hộp va chạm đi theo xe); trúng đòn thì bung thành bộ phận thật tại chỗ. Xe đỗ lại khi có người hoặc xác xe phía trước.
+- `furnish.js`: đồ đạc trong nhà theo bộ (phòng khách, ngủ, bếp, làm việc, văn phòng, họp, cửa hàng, ghế chờ); mỗi món là một mảnh có hình ghép (`look.group`), vỡ thành tấm và chân.
+- Trong nhà ở thành phố: cầu thang chạy sát cột bên trái, mỗi tầng một vế, lên tới mái; `test.mjs` kiểm tra mọi tầng đều đi được từ cửa hoặc đầu thang tới chân vế kế, nên đặt thêm đồ thì chạy lại nó.
+- Cửa mở được là các mảnh có `door: { key, x, z }` (trục bản lề); `useDoor` và `swing` trong `destruction.js`.
 - `ui.js` thanh đồ, kho đồ và menu; hình trong `assets/ui/` chụp từ chính mô hình của game bằng `tools/assets/icons.py` (chạy lại khi thêm vũ khí hay màn).
 - `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.
 - `ladder.js`: thang (lan can, bậc, giá đỡ, sàn đứng), dùng cho tòa nhà (`buildings.js`) và bệ phóng (`rocket.js`); `player.js` leo theo `world.ladders` của `destruction.js`.
@@ -64,7 +67,7 @@ Trạng thái ghi ngày 2026-12-25.
 
 ## Điều khiển
 
-- WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
+- WASD đi, Shift chạy, C ngồi, Space nhảy, chuột phải ngắm, E mở cửa hoặc cầm đồ, Q vũ khí trước, R dựng lại, M âm thanh.
 - Thang: đứng gần thang, nhìn về phía nó, đi tới (W) hoặc nhảy là bám vào; W hoặc Space leo lên, S hoặc C leo xuống, W khi nhìn xuống cũng đi xuống; Space kèm S nhảy ra xa thang; lên hết thì đứng trên sàn.
 - Thang thoát hiểm nằm sau các tòa nhà, dẫn lên mái bằng; bệ phóng có thang lên sàn đỉnh tháp. Thang ngưng hoạt động khi thanh giữ nó (giá, sàn, thanh chống) rời ra.
 - Tab (hoặc B) mở kho đồ: mang tối đa 9 món, chỉ món mang theo mới dùng được; phép không giới hạn; lựa chọn được nhớ cho lần sau.
