@@ -46,7 +46,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Giữ chuột (hoặc nút đánh) để tích chiêu: phép và vũ khí phép mạnh dần qua các nấc `STAGES` trong `main.js`.
 - Xe, xe máy và thùng dầu nổ: ngưỡng và thời gian cháy ở `BOOM` trong `destruction.js`, hiệu ứng ở `fx.boom` trong `main.js`.
 - `wall.js`: gộp mỗi vật liệu của một vật đã bung thành một mesh, để phá nhiều nhà không nghẽn vì lệnh vẽ.
-- `people.js`: thân người (một mesh cho mỗi tư thế và mức chi tiết, màu và đồ đội đặt theo từng người); `street.js` cho họ đi bộ và chạy xe.
+- `people.js`: thân người (một mesh cho mỗi tư thế và mức chi tiết, màu và đồ đội đặt theo từng người, gồm cả váy, quần đùi, ba lô, áo kẻ, kính; nếp vải và sợi tóc vẽ trong shader); `street.js` cho họ đi bộ và chạy xe.
 - `rocket.js` và `rocketlook.js`: tên lửa 66 m và vật liệu của nó; `carlook.js`: lốp, sơn, biển số, tên xe.
 - `city.js` và `buildings.js`: thành phố, bệ phóng ở ô giữa, bãi đỗ của màn "Xe hơi"; `room.js`: căn phòng.
 - `street.js`: cột điện và dây điện (dây chùng xuống khi cột đổ), xe máy, quán vỉa hè, ô tô và xe máy chạy trên đường, tiếng phố.

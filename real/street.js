@@ -267,7 +267,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
   const rider = (i) => person({
     shirt: PALETTE.shirt[i % PALETTE.shirt.length], pants: PALETTE.pants[i % PALETTE.pants.length],
     hair: PALETTE.helmet[i % PALETTE.helmet.length], skin: pick(PALETTE.skin),
-    flags: WEAR.helmet | WEAR.longSleeves | (Math.random() < 0.35 ? WEAR.mask : 0),
+    flags: WEAR.helmet | WEAR.longSleeves | (Math.random() < 0.35 ? WEAR.mask : 0) | (Math.random() < 0.3 ? WEAR.backpack : 0),
   });
   const make = (name, i, of) => {
     const lane = (i * 5 + (name === 'car' ? 0 : 3)) % 16, axis = lane < 8 ? 'x' : 'z', road = ROADS[(lane >> 1) % 4] * PITCH, dir = lane % 2 ? 1 : -1;
@@ -299,8 +299,10 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
   }
   const pedestrian = () => {
     const helmet = Math.random() < 0.08, hat = !helmet && Math.random() < 0.12, mask = Math.random() < 0.3, long = Math.random() < 0.4;
+    const skirt = long && Math.random() < 0.4, shorts = !skirt && Math.random() < 0.22, chance = (p, bit) => (Math.random() < p ? bit : 0);
     const flags = (helmet ? WEAR.helmet : 0) | (hat ? WEAR.hat : 0) | (mask ? WEAR.mask : 0)
-      | (!helmet && !hat ? (long ? WEAR.hairLong : WEAR.hairShort) : 0) | (Math.random() < 0.5 ? WEAR.longSleeves : 0);
+      | (!helmet && !hat ? (long ? WEAR.hairLong : WEAR.hairShort) : 0) | chance(0.45, WEAR.longSleeves)
+      | (skirt ? WEAR.skirt : 0) | (shorts ? WEAR.shorts : 0) | chance(0.22, WEAR.backpack) | chance(0.18, WEAR.stripes) | chance(0.35, WEAR.collar) | chance(0.18, WEAR.glasses);
     return person({ shirt: pick(PALETTE.shirt), pants: pick(PALETTE.pants), hair: helmet ? pick(PALETTE.helmet) : hat ? pick(PALETTE.hat) : pick(PALETTE.hair), skin: pick(PALETTE.skin), flags });
   };
   const walkers = [];
