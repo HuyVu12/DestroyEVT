@@ -1129,6 +1129,16 @@ for (const [id, key] of [['sensitivity', 'sensitivity'], ['shake', 'shake']]) {
     store();
   });
 }
+// how much rubble may lie about, and for how long
+for (const id of ['debris', 'fade']) {
+  $(id).value = settings[id] ?? 0;
+  if ($(id).selectedIndex < 0) $(id).value = 0;
+  gfx[id] = +$(id).value;
+  $(id).addEventListener('change', () => {
+    gfx[id] = settings[id] = +$(id).value;
+    store();
+  });
+}
 // what is carried, the bag and the menu; the game stands still behind them
 let paused = false, stale = false;
 const store = () => { try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} }; // private windows may refuse

@@ -56,6 +56,7 @@ Trạng thái ghi ngày 2026-12-25.
 - Trong nhà ở thành phố: cầu thang chạy sát cột bên trái, mỗi tầng một vế, lên tới mái; `test.mjs` kiểm tra mọi tầng đều đi được từ cửa hoặc đầu thang tới chân vế kế, nên đặt thêm đồ thì chạy lại nó.
 - Cửa mở được là các mảnh có `door: { key, x, z }` (trục bản lề); `useDoor` và `swing` trong `destruction.js`.
 - `places.js`: màn Đồng quê và Đồi núi, dựng từ cùng loại nhà, xe, người với thành phố (`city.js` `stage`) cộng vài loại riêng (nhà cấp bốn, đống rơm, chum, giếng, hàng rào, đá, thông). Màn đồi có `full: true`: địa hình vẽ hoàn toàn bằng lưới của `terrain.js`, ô chưa đào vẽ thưa 1,6 m.
+- Cài đặt "Mảnh vụn tối đa" (`gfx.debris`, 0 là theo mức đồ họa) và "Mảnh vụn tự biến mất" (`gfx.fade`, giây). `World.isDebris` chỉ tính mảnh vỡ và bộ phận nhỏ bị đánh rời, không tính đồ đạc bị xô hay khối lớn.
 - `terrain.js`: mặt đất là lưới độ cao 0,4 m trên 160 m; nổ gần đất (`World.crater`) hay búa nện (`World.hole`) thì đào hố, va chạm đứng trên đúng lưới đó, đất đá văng ra và nằm lại. Mặt đường, vỉa hè vẽ sẵn bị cắt đi ở ô đã đào (`cut`), phần trong hố vẽ lại bằng chính vật liệu đó pha dần sang đất. Căn phòng trong nhà đặt `ground: false`.
 - `ui.js` thanh đồ, kho đồ và menu; hình trong `assets/ui/` chụp từ chính mô hình của game bằng `tools/assets/icons.py` (chạy lại khi thêm vũ khí hay màn).
 - `tree.js` mọc thân và cành cho cây đường phố theo đúng tán lá của mẫu quét.

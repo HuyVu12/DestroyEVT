@@ -251,6 +251,7 @@ export class Clods {
     this.list = [];
     this.next = 0;
     this.flying = new Set();
+    this.time = 0;
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); this.s = new THREE.Vector3(); this.c = new THREE.Color();
     group.add(this.mesh);
   }
@@ -259,7 +260,7 @@ export class Clods {
     const i = this.next;
     this.next = (this.next + 1) % MOST;
     this.mesh.count = Math.max(this.mesh.count, i + 1);
-    this.list[i] = { p: at, v: velocity, size, spin: Math.random() * 6, turn: Math.random() * 6 };
+    this.list[i] = { p: at, v: velocity, size, spin: Math.random() * 6, turn: Math.random() * 6, born: this.time };
     this.flying.add(i);
     this.mesh.setColorAt(i, this.c.set(colour).multiplyScalar(0.75 + Math.random() * 0.5));
     this.mesh.instanceColor.needsUpdate = true;
@@ -280,7 +281,16 @@ export class Clods {
     }
   }
 
-  update(dt, ground) {
+  /** `fade`: after this many seconds a lump shrinks away; 0 keeps them all. */
+  update(dt, ground, fade = 0) {
+    this.time += dt;
+    if (fade) this.list.forEach((c, i) => {
+      const left = 1 - (this.time - c.born - fade) / 0.6;
+      if (left >= 1 || c.size === 0 || this.flying.has(i)) return;
+      if (left <= 0) c.size = 0;
+      this.mesh.setMatrixAt(i, this.m.compose(c.p, this.q.setFromEuler(this.e.set(c.spin * 0.7, c.spin, c.spin * 0.4)), this.s.setScalar(c.size * Math.max(0, left))));
+      this.mesh.instanceMatrix.needsUpdate = true;
+    });
     if (!this.flying.size) return;
     for (const i of this.flying) {
       const c = this.list[i];
@@ -301,7 +311,8 @@ export class Clods {
   /** Where the ground was dug again, what lay on it falls in. */
   disturb(x, z, radius) {
     this.list.forEach((c, i) => {
-      if (this.flying.has(i) || Math.hypot(c.p.x - x, c.p.z - z) > radius) return;
+      if (this.flying.has(i) || !c.size || Math.hypot(c.p.x - x, c.p.z - z) > radius) return;
+      c.born = this.time;
       c.v.set((Math.random() - 0.5) * 2, 1 + Math.random() * 3, (Math.random() - 0.5) * 2);
       this.flying.add(i);
     });

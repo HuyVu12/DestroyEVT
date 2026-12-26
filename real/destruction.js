@@ -432,10 +432,12 @@ export class World {
     piece.body.setBodyType(RAPIER.RigidBodyType.Fixed, false);
     this.moving.delete(piece);
     this.resting.add(piece);
+    piece.settled = this.time;
   }
 
   wake(piece) {
     if (!this.resting.delete(piece)) return;
+    if (this.fading?.delete(piece)) piece.mesh?.scale.setScalar(1);
     piece.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     piece.calm = 0;
     piece.born = this.time;
@@ -1296,7 +1298,7 @@ export class World {
   step(dt) {
     if (this.ground) {
       this.ground.flush();
-      this.clods.update(Math.min(dt, 0.05), (x, z) => this.ground.height(x, z));
+      this.clods.update(Math.min(dt, 0.05), (x, z) => this.ground.height(x, z), gfx.fade);
     }
     // one heavy job per frame: swap in a building, or let the blast work on it, or break things
     const wave = this.later[0];
@@ -1378,12 +1380,38 @@ export class World {
     // keep the body count bounded: oldest small debris goes first. A machine that needs too long for a step carries less of it
     this.load = this.load === undefined ? this.stepCost : this.load * 0.9 + this.stepCost * 0.1;
     this.room = THREE.MathUtils.clamp((this.room ?? 1) + (this.load > 6 ? -0.02 : 0.004), 0.35, 1);
-    let extra = this.moving.size + this.resting.size - gfx.bodies * this.room;
+    // the player may set the limit; then small parts knocked loose go as well, not only shards
+    let extra = this.moving.size + this.resting.size - (gfx.debris || gfx.bodies) * this.room;
     for (const set of [this.resting, this.moving])
       for (const piece of set) {
         if (extra <= 0) break;
-        if (piece.gen > 0) { this.dispose(piece); extra--; }
+        if (gfx.debris ? this.isDebris(piece) : piece.gen > 0) { this.dispose(piece); extra--; }
       }
+    this.clearAway();
+  }
+
+  /** A broken-off bit: a shard, or a small part knocked out of what it belonged to. Furniture that was only pushed is not one. */
+  isDebris(piece) {
+    return piece !== this.held && (piece.gen > 0 || (!!piece.counted && !!piece.ext && Math.max(...piece.ext) < 0.7));
+  }
+
+  /** Debris that has lain long enough, where the player wants that, shrinks away. */
+  clearAway() {
+    const fading = (this.fading ??= new Map());
+    if (gfx.fade && this.time >= (this.sweepAt ?? 0)) {
+      this.sweepAt = this.time + 0.5;
+      for (const piece of this.resting) if (!fading.has(piece) && this.time - piece.settled > gfx.fade && this.isDebris(piece)) fading.set(piece, this.time);
+    }
+    if (!fading.size) return;
+    const m = new THREE.Matrix4(), size = new THREE.Vector3();
+    for (const [piece, since] of fading) {
+      const left = 1 - (this.time - since) / 0.6;
+      if (piece.gone || left <= 0) {
+        fading.delete(piece);
+        if (!piece.gone) this.dispose(piece);
+      } else if (piece.mesh) piece.mesh.scale.setScalar(left);
+      else piece.batch.setMatrixAt(piece.id, m.compose(piece.pos, piece.quat, size.setScalar(left)));
+    }
   }
 
   get progress() {
