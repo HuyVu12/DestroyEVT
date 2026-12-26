@@ -129,7 +129,7 @@ export class Player {
     if (dt > 0) {
       const rx = (at.x - was.x) / dt, rz = (at.z - was.z) / dt;
       // (judged against what was really asked for: water slows the step, and a steep bank takes some of it)
-      const lost = 0.3 * (world.drag ?? 1);
+      const lost = 0.3 * (world.wadeSlow ?? 1);
       if (Math.abs(rx) < Math.abs(this.vx) * lost) this.vx = rx;
       if (Math.abs(rz) < Math.abs(this.vz) * lost) this.vz = rz;
     }

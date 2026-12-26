@@ -1247,11 +1247,11 @@ export class World {
   movePlayer(delta) {
     // wading: water holds the legs back, and every step stirs it
     const here = this.player.translation(), level = this.water?.level(here.x, here.z) ?? null, deep = level === null ? 0 : level - (here.y - 0.85);
-    this.drag = deep > 0.25 ? 0.6 : 1;
+    this.wadeSlow = deep > 0.25 ? 0.6 : 1; // how much of each step the water leaves
     if (deep > 0.05) {
       if (!this.wading) { this.wading = true; this.fx.splash?.(new THREE.Vector3(here.x, level, here.z), 0.6); }
       if ((this.stride = (this.stride ?? 0) + Math.hypot(delta.x, delta.z)) > 0.75) { this.stride = 0; this.water.ripple(here.x, here.z, 0.9); this.fx.wade?.(); }
-      delta = { x: delta.x * this.drag, y: delta.y, z: delta.z * this.drag };
+      delta = { x: delta.x * this.wadeSlow, y: delta.y, z: delta.z * this.wadeSlow };
     } else this.wading = false;
     const go = (d) => (this.walker.computeColliderMovement(this.player, d, undefined, PLAYER), this.walker.computedMovement());
     let move = go(delta), grounded = this.walker.computedGrounded();
