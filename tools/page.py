@@ -11,10 +11,10 @@ def edit(name, *changes):
         assert text.count(old) == 1, (name, old)
         text = text.replace(old, new)
     open(path, "w", encoding="utf-8").write(text)
-# hosts of single pages serve no .glb and .hdr files: carry their bytes in JSON and hand them out again where the game fetches them
+# hosts of single pages serve no .glb, .hdr and .bin files: carry their bytes in JSON and hand them out again where the game fetches them
 for folder, _, files in os.walk(out):
     for name in files:
-        if name.endswith((".glb", ".hdr")):
+        if name.endswith((".glb", ".hdr", ".bin")):
             path = os.path.join(folder, name)
             json.dump({"base64": base64.b64encode(open(path, "rb").read()).decode()}, open(path + ".json", "w"))
             os.remove(path)
@@ -29,7 +29,7 @@ FETCH = """<script>
   window.fetch = async (what, how) => {
     const url = what.url || String(what);
     if (/[.]wav$/.test(url)) return bytes((await (sounds ??= plain('assets/sfx.json').then((r) => r.json())))[url.split('/').pop()]);
-    if (!/[.](glb|hdr)$/.test(url)) return plain(what, how);
+    if (!/[.](glb|hdr|bin)$/.test(url)) return plain(what, how);
     const answer = await plain(url + '.json');
     return answer.ok ? bytes((await answer.json()).base64) : answer;
   };

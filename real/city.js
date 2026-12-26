@@ -16,6 +16,7 @@ import { BUILDINGS } from './buildings.js';
 import { solidFrom, unpacked, compileAhead } from './room.js';
 import { gfx } from './gfx.js';
 import { streetKinds, streetPlan, streetLife } from './street.js';
+import { loadPeople } from './people.js';
 
 const BLOCK = 38, STREET = 13, PITCH = BLOCK + STREET, KERB = 0.15, HALF = PITCH * 1.5 + STREET / 2;
 const PAINTS = [0x9c0a12, 0xdfe1e3, 0x101216, 0x16356e, 0x868c92, 0xd29a0c], WALLS = [0xe9d9a8, 0xb9d3c4, 0xe6b9a0, 0xf0ece2, 0xa9c3d9, 0xd8c7b0, 0xc9d39c];
@@ -59,7 +60,7 @@ export const loadCity = (renderer, scene, camera) => (ready ??= build(renderer, 
 
 async function build(renderer, scene, camera) {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const [carFile, propFile] = await Promise.all([loader.loadAsync('assets/city/car.glb'), loader.loadAsync('assets/city/props.glb')]);
+  const [carFile, propFile, people] = await Promise.all([loader.loadAsync('assets/city/car.glb'), loader.loadAsync('assets/city/props.glb'), loadPeople()]);
   const city = (name, extra) => surface('city/' + name, 'webp', extra);
   const brickLike = { sound: 'brick', cut: undefined };
   Object.assign(MATERIALS, rocketMaterials(), {
@@ -427,7 +428,7 @@ async function build(renderer, scene, camera) {
   };
   const objects = plan.map(objectOf);
   const paints = PAINTS.map((c) => new THREE.Color(c));
-  const life = streetLife({ kinds, objects, plan, objectOf, group: shellGroup, paints, PITCH, HALF });
+  const life = streetLife({ kinds, objects, plan, objectOf, group: shellGroup, paints, PITCH, HALF, people });
   // collision shapes are slow to work out: do it between frames, before the first car is hit
   (async () => {
     for (const k of Object.values(kinds)) for (const p of k.parts) if (p.solid) { await new Promise((r) => setTimeout(r, 20)); standingShape(p.solid, p.pts, p.weld); p.cells; }

@@ -6,7 +6,7 @@ import { MATERIALS } from './materials.js';
 import { stockGeometry } from './destruction.js';
 import { gfx } from './gfx.js';
 import { play, sweep, loop } from './sound.js';
-import { PALETTE, WEAR, person, crowd, personModels } from './people.js';
+import { PALETTE, HAT, person, crowd } from './people.js';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -260,15 +260,12 @@ const DRAW_FAR = 110; // walkers further off than this are not drawn
 const planned = { block: 38 }; // set by streetPlan
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
+function traffic({ kinds, objectOf, group, paints, PITCH, HALF, people }) {
   const ROADS = [-1.5, -0.5, 0.5, 1.5];
   const list = [], fallen = [], blasts = [];
   const eyeAt = V();
-  const rider = (i) => person({
-    shirt: PALETTE.shirt[i % PALETTE.shirt.length], pants: PALETTE.pants[i % PALETTE.pants.length],
-    hair: PALETTE.helmet[i % PALETTE.helmet.length], skin: pick(PALETTE.skin),
-    flags: WEAR.helmet | WEAR.longSleeves | (Math.random() < 0.35 ? WEAR.mask : 0) | (Math.random() < 0.3 ? WEAR.backpack : 0),
-  });
+  const looks = people.people.length;
+  const rider = (i) => person({ who: i % looks, hat: HAT.helmet, colour: PALETTE.helmet[i % PALETTE.helmet.length] });
   const make = (name, i, of) => {
     const lane = (i * 5 + (name === 'car' ? 0 : 3)) % 16, axis = lane < 8 ? 'x' : 'z', road = ROADS[(lane >> 1) % 4] * PITCH, dir = lane % 2 ? 1 : -1;
     const p = { name, x: 0, y: 0, z: 0, turn: 0, colour: name === 'car' ? i % paints.length : BIKE_PAINT[i % 3], at: new THREE.Matrix4() };
@@ -297,20 +294,16 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
       ways.push({ axis: 'z', fixed: X + s * E, lo: Z - block / 2 + 2, hi: Z + block / 2 - 2 });
     }
   }
-  const pedestrian = () => {
-    const helmet = Math.random() < 0.08, hat = !helmet && Math.random() < 0.12, mask = Math.random() < 0.3, long = Math.random() < 0.4;
-    const skirt = long && Math.random() < 0.4, shorts = !skirt && Math.random() < 0.22, chance = (p, bit) => (Math.random() < p ? bit : 0);
-    const flags = (helmet ? WEAR.helmet : 0) | (hat ? WEAR.hat : 0) | (mask ? WEAR.mask : 0)
-      | (!helmet && !hat ? (long ? WEAR.hairLong : WEAR.hairShort) : 0) | chance(0.45, WEAR.longSleeves)
-      | (skirt ? WEAR.skirt : 0) | (shorts ? WEAR.shorts : 0) | chance(0.22, WEAR.backpack) | chance(0.18, WEAR.stripes) | chance(0.35, WEAR.collar) | chance(0.18, WEAR.glasses);
-    return person({ shirt: pick(PALETTE.shirt), pants: pick(PALETTE.pants), hair: helmet ? pick(PALETTE.helmet) : hat ? pick(PALETTE.hat) : pick(PALETTE.hair), skin: pick(PALETTE.skin), flags });
+  const pedestrian = (i) => {
+    const hat = Math.random() < 0.08 ? HAT.helmet : Math.random() < 0.14 ? HAT.cone : HAT.none;
+    return person({ who: i % looks, hat, colour: pick(hat === HAT.helmet ? PALETTE.helmet : PALETTE.hat) });
   };
   const walkers = [];
   for (let i = 0; i < WALKERS; i++) {
     const way = ways[i % ways.length];
     const w = {
       way, u0: rand(way.lo, way.hi), u: 0, dir: Math.random() < 0.5 ? 1 : -1, speed: rand(1.1, 1.5), ph: rand(0, 6.28), amp: 0.4, flee: 0,
-      down: false, on: false, person: pedestrian(), squash: [rand(0.94, 1.06), rand(0.93, 1.07)], mat: new THREE.Matrix4(), x: 0, z: 0,
+      down: false, on: false, person: pedestrian(i), squash: [rand(0.94, 1.06), rand(0.93, 1.07)], mat: new THREE.Matrix4(), x: 0, z: 0,
     };
     // a whole person for the world: it is one piece of nothing, so it only wakes (and falls) when something hits it
     w.object = { name: 'person', enter: false, count: 0, traffic: true, box: new THREE.Box3(), show: (on) => { w.on = on; }, unpack: () => ({ parts: [], links: [], grounded: [], supports: {} }) };
@@ -332,8 +325,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
     });
   }
   // people: one instanced mesh per level of detail for those sitting, and one for those on their feet or lying down
-  const seated = crowd(group, personModels().seated, MOTOS);
-  const standing = crowd(group, personModels().standing, MOTOS + 2 * WALKERS);
+  const folk = crowd(group, people, MOTOS + WALKERS); // of any one look there are never more than this
   // a soft shadow under each, instead of redrawing the sun's shadows every frame
   const blob = document.createElement('canvas');
   blob.width = blob.height = 64;
@@ -431,7 +423,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
       w.u += w.dir * speed * dt;
       if (w.u < w.way.lo) { w.u = w.way.lo; w.dir = 1; }
       if (w.u > w.way.hi) { w.u = w.way.hi; w.dir = -1; }
-      w.ph += dt * speed * 2.5;
+      w.ph += dt * speed * (run ? 2.4 : 4.05); // a turn of the legs covers 2.6 m running, 1.55 m walking
       w.amp = run ? 0.75 : 0.42;
       placeWalker(w);
       if (o.collider) o.collider.setTranslation({ x: w.x, y: 0.9, z: w.z });
@@ -442,13 +434,12 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
 
   function show() {
     const used = {};
-    seated.begin();
-    standing.begin();
+    folk.begin();
     list.forEach((v, i) => {
       const moving = v.on && !v.object.awake;
       shade.setMatrixAt(i, moving ? m.copy(v.p.at).multiply(size.makeScale(v.name === 'car' ? 2.8 : 1.1, 1, v.name === 'car' ? 5.6 : 2.4).setPosition(0, 0.02, 0)) : none);
       if (!moving) return;
-      if (v.name !== 'car') seated.add(v.p.at, v.person, farFrom(v.p.x, v.p.z));
+      if (v.name !== 'car') folk.add(v.p.at, v.person, farFrom(v.p.x, v.p.z), 0, 0, true);
       const n = (used[v.name] = (used[v.name] || 0) + 1) - 1;
       for (const mesh of draw[v.name]) {
         mesh.setMatrixAt(n, v.p.at);
@@ -458,7 +449,7 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
     walkers.forEach((w, j) => {
       const live = w.on && !w.object.awake && Math.hypot(w.x - eyeAt.x, w.z - eyeAt.z) < DRAW_FAR;
       shade.setMatrixAt(list.length + j, live ? size.makeScale(0.8, 1, 0.8).setPosition(w.x, 0.02, w.z) : none);
-      if (live) standing.add(w.mat, w.person, farFrom(w.x, w.z), w.ph, w.amp);
+      if (live) folk.add(w.mat, w.person, farFrom(w.x, w.z), w.ph, w.amp);
     });
     fallen.forEach((f) => {
       const running = !f.vel && f.t >= 1.6;
@@ -466,10 +457,9 @@ function traffic({ kinds, objectOf, group, paints, PITCH, HALF }) {
       body4.compose(pos.set(f.at.x, f.at.y, f.at.z), q.setFromEuler(euler.set(0, f.yaw, 0)), one);
       const hips = f.vel || f.t < 1.6 ? 0.9 * Math.min(1, Math.abs(f.tip)) : 0;
       body4.multiply(part.makeTranslation(0, 0.9 - hips, 0)).multiply(m.makeRotationFromQuaternion(turn.setFromEuler(euler.set(f.tip, 0, 0)))).multiply(part.makeTranslation(0, -0.9, 0));
-      standing.add(body4, f.person, farFrom(f.at.x, f.at.z), running ? f.t * 11 : 0, running ? 0.8 : 0);
+      folk.add(body4, f.person, farFrom(f.at.x, f.at.z), running ? f.t * 10 : 0, running ? 0.8 : 0);
     });
-    seated.end();
-    standing.end();
+    folk.end();
     for (const name in draw) for (const mesh of draw[name]) { mesh.count = used[name] || 0; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
     shade.instanceMatrix.needsUpdate = true;
   }
