@@ -17,6 +17,7 @@ import { createMagic, SPELLS, Band } from './magic.js';
 import { FUSE_ID, fuseChoice, elementChoices, pairChoices, fusionOf } from './fusion.js';
 import { initAudio, play, rumble, sweep, loop, mixLoops, toggleMute } from './sound.js';
 import { Player } from './player.js';
+import { makeChargeFx } from './charge.js';
 import { loadRoom, compileAhead } from './room.js';
 import { ARMS, energy, speedAfter } from './physics.js';
 
@@ -592,6 +593,7 @@ const fxColor = (piece) => materials[piece.mat].dust;
 function fire(level = 0) {
   const w = WEAPONS[weapon], view = views[weapon];
   sinceShot = 0;
+  if (level > 1) surge(level);
   if (weapon === 'hammer') {
     play('swing', { vol: 0.5, wet: 0.2 });
     pendingSwing = { at: 0.14, ndc: pointer.clone() };
@@ -755,11 +757,9 @@ function saw() {
 }
 // ---------- charging ----------
 // Holding the button gathers power; letting go releases it. A quick click is the plain thing.
-const orb = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, blending: THREE.AdditiveBlending, depthTest: false }));
-orb.visible = false;
-viewScene.add(orb);
-const cross = $('cross'), orbColor = new THREE.Color();
-let held = 0, brimming = 0;
+const chargeFx = makeChargeFx(viewScene);
+const cross = $('cross'), aura = $('aura'), tintColor = new THREE.Color();
+let held = 0, brimming = 0, throb = 0;
 // Three stages: full strength, then two more for whoever keeps holding. `level` 0..1 up to the first, then a step each.
 const STAGES = [[1, 1], [2, 1.35], [3.2, 1.7]]; // [times `charge` held, level reached]
 const levelOf = (w) => {
@@ -773,27 +773,34 @@ function gather(dt, w) {
   cross.classList.toggle('charging', level > 0);
   cross.classList.toggle('full', level >= 1);
   cross.dataset.stage = stage;
-  orb.visible = level > 0;
-  if (!level) return void (brimming = 0);
+  if (!level) { chargeFx.clear(); aura.style.opacity = 0; return void (brimming = 0); }
   const hex = weapon === 'book' ? spellNow().color : view.tint.getHex();
   // the ring fills once for each stage
   const t = Math.max(0, held - 0.18) / w.charge, from = stage ? STAGES[stage - 1][0] : 0;
   cross.style.setProperty('--p', stage >= STAGES.length ? 1 : (t - from) / (STAGES[stage][0] - from));
-  cross.style.setProperty('--c', '#' + orbColor.set(hex).getHexString());
+  const css = '#' + tintColor.set(hex).getHexString(), p = Math.min(1, t / STAGES[STAGES.length - 1][0]); // of the whole charge
+  cross.style.setProperty('--c', css);
+  aura.style.setProperty('--c', css);
+  // a pulse that quickens: seen at the edge of the view and felt in the sound
+  throb += dt * Math.PI * 2 * (2.5 + 7 * p);
+  const beat = 0.5 + 0.5 * Math.sin(throb);
+  aura.style.opacity = (0.12 + 0.45 * p) * (calm ? 1 : 0.8 + 0.2 * beat);
   view.group.updateMatrixWorld();
-  orb.position.copy(view.group.localToWorld(view.muzzle.clone()));
-  orb.scale.setScalar((0.04 + 0.17 * level) * (1 + 0.12 * Math.sin(clockTime * (14 + 20 * level))));
-  orb.material.color.set(hex).multiplyScalar(1.5 + 4 * level);
-  orb.material.rotation = clockTime * 5;
-  viewFlash.position.copy(orb.position);
+  const tip = view.group.localToWorld(view.muzzle.clone());
+  chargeFx.update(dt, tip, p, level, stage, hex);
+  viewFlash.position.copy(tip);
   viewFlash.color.set(hex);
-  viewFlash.intensity = 0.3 + 1.6 * level;
-  loop('charge', 0.1 + 0.3 * level, 0.7 + 1.4 * level);
+  viewFlash.intensity = 0.2 + (0.5 + 0.5 * beat) * (0.4 + p);
+  loop('charge', 0.1 + 0.22 * p, 0.7 + 1.9 * p);
+  loop('throb', (0.08 + 0.4 * p) * beat * beat, 0.8 + 0.7 * p);
+  if (stage >= STAGES.length) loop('ready', 0.14 + 0.08 * beat, 1);
   if (level > 0.25) glow(muzzleWorld(), 14 * level, hex);
-  trauma = Math.max(trauma, 0.16 * level);
-  if (Math.random() < dt * (10 + 40 * level)) chip(muzzleWorld(), hex, 0.004 + 0.005 * level, 1 + level, 0.3, 5, -2);
+  trauma = Math.max(trauma, 0.2 * p);
+  if (!calm) punch = Math.min(punch, -5 * p); // the view draws in as the charge builds
+  if (Math.random() < dt * (6 + 34 * p)) chip(muzzleWorld(), hex, 0.004 + 0.004 * p, 1 + p, 0.3, 5, -2);
   if (stage > brimming) { // another stage reached: a higher chime, and the ground feels it
     brimming = stage;
+    chargeFx.burst();
     const up = 1 + (stage - 1) * 0.35;
     sweep(900 * up, 1800 * up, 0.25, 0.3, 'sine');
     sweep(1350 * up, 2700 * up, 0.35, 0.18, 'triangle', 0.05);
@@ -809,10 +816,17 @@ function released(level) {
   sweep(2400, 120, 0.35 + 0.4 * level, 0.5 * level);
   if (level >= 1) rumble(0.8);
 }
+/** What is let go from the second stage on also drops into the bass and tears the air, more for each stage. */
+function surge(level) {
+  sweep(72, 28, 0.9 + 0.3 * level, 0.7 * (level - 0.7), 'sine');
+  sweep(7000, 220, 0.4 + 0.3 * level, 0.22 * level);
+  if (level >= 1.7) play('boom', { vol: 0.9, rate: 0.55, wet: 1, delay: 0.08 });
+}
 /** Nothing gathered is left over: another weapon, another place, a panel on top. */
 function unwind() {
   held = 0;
-  orb.visible = false;
+  chargeFx.clear();
+  aura.style.opacity = 0;
   brimming = 0;
   cross.classList.remove('charging', 'full');
 }
@@ -1110,7 +1124,7 @@ const ui = makeUi({
     take: (name) => choose(name),
     turn: (i) => turnTo(i),
     choose: () => openWheel(),
-    pause: (now) => { if (now) wheel.close(); paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
+    pause: (now) => { if (now) { wheel.close(); debugReport(); } paused = now; firing = queued = zooming = false; drags.clear(); unwind(); },
     resume: (byHand) => { if (byHand && !touchDevice) lockPointer(); },
   },
 });
@@ -1340,7 +1354,7 @@ addEventListener('keydown', (e) => {
 canvas.addEventListener('wheel', (e) => { wheel.close(); pick(ui.next('weapons', Math.sign(e.deltaY))); }, { passive: true });
 
 // ---------- loop ----------
-const perf = { last: 0, since: 0, frames: 0, worst: 0, busy: 0, draw: 0 }; // for the readout
+const perf = { last: 0, since: 0, frames: 0, worst: 0, busy: 0, draw: 0, stalls: 0, recent: [], text: '' }; // for the readout
 let shadowState = -1, shownScore = -1, clockTime = 0, walked = 0, drawn = 1, lookFor = 0;
 player.onStep = (running) => play('step', { vol: running ? 0.32 : 0.18, rate: running ? 1.1 : 1, wet: 0.25 });
 player.onLand = (speed) => { play('step', { vol: Math.min(0.6, speed * 0.09), rate: 0.75, wet: 0.3 }); trauma = Math.max(trauma, Math.min(0.3, speed * 0.03)); };
@@ -1589,25 +1603,39 @@ showStats(settings.stats ?? software); // drawing without a graphics card is wor
 $('stats').addEventListener('click', toggleStats);
 addEventListener('keydown', (e) => { if (e.code === 'F3') { e.preventDefault(); if (!e.repeat) toggleStats(); } });
 function measure(from) {
-  if ($('perf').hidden) return;
   const now = performance.now();
   if (!perf.last) Object.assign(perf, { since: now, frames: 0, worst: 0, busy: 0, draw: 0 });
   else {
+    const took = now - perf.last;
     perf.frames++;
-    perf.worst = Math.max(perf.worst, now - perf.last);
+    perf.worst = Math.max(perf.worst, took);
     perf.busy += now - from;
+    if (took > 100) perf.stalls++;
   }
   perf.last = now;
   if (now - perf.since < 500 || !perf.frames) return;
   const n = perf.frames, draw = Math.min(perf.draw / (n + 1), perf.busy / n);
-  $('perf').textContent = [
+  perf.recent = [...perf.recent.slice(-19), perf.worst]; // the last ten seconds or so of play
+  perf.text = [
     `${Math.round((n * 1000) / (now - perf.since))} khung/giây · khung chậm nhất ${Math.round(perf.worst)} ms`,
     `tính ${(perf.busy / n - draw).toFixed(1)} ms · vẽ ${draw.toFixed(1)} ms · ${renderer.info.render.calls} lượt vẽ`,
     `đồ họa ${gfx.name} · nét ${Math.round(full * sharp * 100)}% · ${world.moving.size} mảnh đang động · đã phá ${world.broken}`,
-    card,
-    ...(software ? ['Trình duyệt đang KHÔNG dùng card đồ họa: hãy bật "tăng tốc phần cứng" trong cài đặt trình duyệt.'] : []),
   ].join('\n');
+  if (!$('perf').hidden) $('perf').textContent = [perf.text, ...machine()].join('\n');
   Object.assign(perf, { since: now, frames: 0, worst: 0, busy: 0, draw: 0 });
+}
+/** What does not change from one moment to the next: the card, and whether it is used at all. */
+const machine = () => [card, ...(software ? ['Trình duyệt đang KHÔNG dùng card đồ họa: hãy bật "tăng tốc phần cứng" trong cài đặt trình duyệt.'] : [])];
+/** The same figures in the menu, as they were when play stopped, with what has gone wrong since the page opened. */
+function debugReport() {
+  const memory = performance.memory?.usedJSHeapSize;
+  $('debug').textContent = [
+    perf.text || 'Chơi một lát rồi mở lại để xem số khung/giây.',
+    `khựng nhất 10 giây vừa chơi ${Math.round(Math.max(0, ...perf.recent))} ms · ${perf.stalls} lần khựng quá 0,1 giây từ lúc mở`,
+    `cửa sổ ${canvas.width}×${canvas.height}${memory ? ` · bộ nhớ ${Math.round(memory / 1048576)} MB` : ''}`,
+    ...machine(),
+    reported.size ? `lỗi: ${[...reported].slice(-3).join(' | ')}` : 'không có lỗi nào',
+  ].join('\n');
 }
 
 // an error must not end the game: three asks for the next frame only after this one returns

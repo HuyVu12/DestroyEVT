@@ -73,6 +73,8 @@ Trạng thái ghi ngày 2026-12-25.
 - Mục "Hợp thể" trong vòng tròn của sách: chọn nguyên tố thứ nhất rồi thứ hai.
 - Esc mở menu: chọn màn, dựng lại, đồ họa, âm thanh, độ nhạy chuột; game đứng yên phía sau.
 - F3 (hoặc nút trong menu) hiện thông số máy: khung hình/giây, khung chậm nhất, thời gian tính và vẽ trên CPU, card đồ họa; tự hiện khi trình duyệt không dùng card đồ họa.
+- Menu luôn có mục "Thông số gỡ lỗi": số liệu lúc vừa dừng chơi, số lần khựng, bộ nhớ, card đồ họa và lỗi gần nhất.
+- Tụ lực: `charge.js` vẽ lõi sáng, tia bị hút vào, hồ quang, vòng phép theo từng nấc; viền màn hình nhuộm màu, có tiếng nhịp đập nhanh dần và tiếng ngân khi đầy.
 
 ## Chạy
 

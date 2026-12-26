@@ -19,6 +19,7 @@
   .touch, .pad { display: none; }
 
   /* ---------- over the game ---------- */
+  #aura { position: fixed; inset: 0; pointer-events: none; opacity: 0; --c: #fff; background: radial-gradient(ellipse at center, transparent 48%, color-mix(in srgb, var(--c) 40%, transparent) 78%, var(--c) 115%); mix-blend-mode: screen; }
   #cross { position: fixed; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transform: translate(50vw, 50vh); }
   #cross::before { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border: 2px solid rgb(255 255 255 / .9); border-radius: 50%; box-shadow: 0 0 4px #000; }
   #cross::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; background: #ff5a36; border-radius: 50%; }
@@ -120,6 +121,8 @@
   #mute i::after, #stats i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: transform .12s; }
   #mute[aria-checked="true"] i, #stats[aria-checked="true"] i { background: var(--amber); }
   #mute[aria-checked="true"] i::after, #stats[aria-checked="true"] i::after { transform: translateX(20px); }
+  #debug { margin: 0; padding: 9px 11px; background: #15171b; border-radius: 7px; font-family: inherit; font-size: 12.5px; line-height: 1.55; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  #settings + h2 { margin-top: 20px; }
   #perf { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); max-width: min(360px, 62vw); margin: 0; padding: 6px 9px; background: rgb(0 0 0 / .62); border-radius: 6px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; pointer-events: none; z-index: 5; }
   #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px 20px; margin-top: 24px; font-size: 13px; color: var(--dim); }
   #keys span { display: flex; align-items: center; gap: 8px; }
@@ -216,6 +219,7 @@
 </head>
 <body>
 <div id="loading"><b>Đập Cho Đã</b><i></i><span id="status" role="status">Đang tải căn phòng...</span></div>
+<div id="aura" aria-hidden="true"></div>
 <div id="cross" aria-hidden="true"><i></i><b></b><b></b><b></b></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
 <pre id="perf" hidden></pre>
@@ -257,7 +261,8 @@
       <button id="stats" role="switch" aria-checked="false">Thông số máy (F3)<i></i></button>
       <label class="mouse">Độ nhạy chuột<input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label>
       <label>Rung màn hình<input id="shake" type="range" min="0" max="1" step="0.1"></label>
-    </div></section>
+    </div>
+    <h2>Thông số gỡ lỗi</h2><pre id="debug"></pre></section>
   </div>
   <div id="keys" class="mouse">
     <span><kbd>W A S D</kbd>Đi</span><span><kbd>Shift</kbd>Chạy</span><span><kbd>Space</kbd>Nhảy</span><span><kbd>C</kbd>Ngồi</span>

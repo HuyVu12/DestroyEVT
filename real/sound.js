@@ -108,6 +108,8 @@ const LOOPS = {
   pull: [['sine', 41, 1], ['sine', 61, 0.6], ['noise', 150, 1.4]],
   float: [['sine', 220, 0.2], ['sine', 331, 0.16], ['noise', 700, 0.2]],
   charge: [['sine', 210, 0.3], ['triangle', 316, 0.18], ['noise', 1900, 0.2]],
+  throb: [['sine', 58, 1], ['triangle', 117, 0.35]], // the pulse under a charge
+  ready: [['sine', 1568, 0.22], ['sine', 2093, 0.16], ['noise', 7000, 0.25]], // brimming full
   bike: [['sawtooth', 78, 0.22], ['square', 39, 0.14], ['noise', 420, 0.55]],
   city: [['noise', 210, 1.1], ['noise', 1150, 0.14]],
 };
