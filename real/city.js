@@ -401,7 +401,7 @@ async function build(renderer, scene, camera) {
       drawn.push({ k, list, close: of(false, 'close'), distant: k.coarse && of(true, 'distant'), shade: of(true, 'shade') });
       const ball = k.box.getBoundingSphere(new THREE.Sphere());
       if (name === 'tree') ball.set(new THREE.Vector3(0, 5, 0), 7.5); // its box is only the trunk
-      if (name === 'pine') ball.set(new THREE.Vector3(0, 4, 0), 4.5);
+      if (k.ball) ball.set(new THREE.Vector3(0, k.ball[0], 0), k.ball[1]);
       for (const p of list) {
         p.at = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (p.turn * Math.PI) / 2), new THREE.Vector3(1, 1, 1));
         p.ball = ball.clone().applyMatrix4(p.at);
@@ -478,7 +478,7 @@ async function build(renderer, scene, camera) {
   const take = (place) => {
     const { objects, life } = places[place];
     const of = (name) => objects.filter((o) => o.name === name), thin = (list, share) => list.filter((_, i) => i % 10 >= share * 10);
-    const skip = new Set([...thin(of('car'), gfx.cars), ...thin(of('bike'), gfx.cars), ...thin(of('tree'), gfx.trees), ...thin(of('pine'), gfx.trees)]);
+    const skip = new Set([...thin(of('car'), gfx.cars), ...thin(of('bike'), gfx.cars), ...['tree', 'pine', 'bamboo', 'palm', 'banana', 'bush'].flatMap((n) => thin(of(n), gfx.trees))]);
     objects.forEach((o) => o.show(!skip.has(o)));
     const driving = life ? life.reset() : [];
     return { objects: [...objects.filter((o) => !skip.has(o)), ...driving], ladders: objects.flatMap((o) => o.ladders) };
@@ -488,13 +488,16 @@ async function build(renderer, scene, camera) {
     show,
     cull(camera, sun, reach) { current.cull(camera, sun, reach); },
     /** Once a frame out of doors: traffic drives, wires follow their poles. */
-    update(dt, world, eye) { current.life?.update(dt, world, eye); },
+    update(dt, world, eye) {
+      current.life?.update(dt, world, eye);
+      current.tick?.(dt, eye);
+    },
     async compile() { await compileAhead(renderer, scene, camera); scene.remove(warm); },
     model(name = 'city') {
       const { objects, ladders } = take(name);
       if (name !== 'city') {
-        const { ground, spawn, fences, shadow } = places[name];
-        return { parts: [], objects, ladders, ground, spawn, fences, shadow, scale: 1, follow: true };
+        const { ground, spawn, fences, shadow, parts } = places[name];
+        return { parts: parts?.() ?? [], supports: {}, objects, ladders, ground, spawn, fences, shadow, scale: 1, follow: true };
       }
       return {
         parts: [], objects, ladders, ground: earth, scale: 1, shadow: 46, follow: true,

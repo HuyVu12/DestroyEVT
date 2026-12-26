@@ -4,7 +4,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MATERIALS, surface, std, def } from './materials.js';
 import { kit, MODELS } from './models.js';
 import { turner } from './rocket.js';
+import { gfx } from './gfx.js';
 import { cut } from './terrain.js';
+import { plantKinds, tufts, lotus, footbridge, GRASS, TALL, YELLOW, WHITE, REED } from './plants.js';
 
 /** A picture painted by `draw(g, random)`, repeatable. */
 function painted(w, h, draw, repeat = true) {
@@ -70,6 +72,7 @@ export function placeKinds(kind, scan, simpler) {
     rock: def(surface('ground', 'jpg', { color: 0xbdb6a8, roughness: 0.97 }), { tile: 1.5, rho: 2600, tough: 60000, hard: 220, burst: 3000, bond: 6000, sound: 'brick', dust: 0xa09a90, pieces: 6 }),
   });
   const simple = (grid) => ({ coarse: (f) => simpler(f.geometry, grid) });
+  plantKinds(kind, scan, simpler); // bamboo is defined above
 
   // village houses: the brick one, and the same with limewashed walls of any colour
   for (const [name, wall] of [['cottage', 'brick'], ['cottageLime', 'stucco']]) {
@@ -126,7 +129,7 @@ export function placeKinds(kind, scan, simpler) {
     const needles = new THREE.MeshStandardMaterial({ map: bough(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, color: 0xc4d4b8 });
     const trunk = scan(new THREE.Group().add(new THREE.Mesh(mergeGeometries([new THREE.CylinderGeometry(0.11, 0.19, 3.4, 9, 2, true).translate(0, 1.7, 0), new THREE.CylinderGeometry(0.03, 0.11, 3.6, 7, 2, true).translate(0, 5.2, 0)]), std(0x4c3726, 0.95, 0, { map: MATERIALS.wood.material.map }))), { m: 'wood', mass: 220, section: 0.05, wall: 0.25, hulls: [1.5, 2] }, (m) => m);
     const boughs = scan(crown(needles), { m: 'plant', mass: 50, section: 1, wall: 0.05, ghost: true, soft: true, hulls: [3, 2] }, (m) => m);
-    kind('pine', [trunk, boughs], {}, { coarse: (f) => (f.material === needles ? f.geometry : simpler(f.geometry, 0.08)) });
+    kind('pine', [trunk, boughs], {}, { box: new THREE.Box3(new THREE.Vector3(-0.22, 0, -0.22), new THREE.Vector3(0.22, 5, 0.22)), ball: [4, 4.5], coarse: (f) => (f.material === needles ? f.geometry : simpler(f.geometry, 0.08)) });
   }
 }
 
@@ -195,21 +198,44 @@ function rice(fields) {
   return group;
 }
 
-/** Flat farmland: a dirt road with the village along it, shops at the crossing and rice fields behind. */
+/** Scatter tufts where `room(x, z)` says they can grow: `n` tries over a square `half` metres to each side. */
+function meadow(n, half, room, height, random) {
+  const list = [];
+  for (let i = 0; i < n; i++) {
+    const x = (random() - 0.5) * 2 * half, z = (random() - 0.5) * 2 * half;
+    if (!room(x, z)) continue;
+    const patch = wave(x / 7, z / 7), flower = wave(x / 5 + 31, z / 5 + 17);
+    const sort = flower > 0.74 && random() < 0.7 ? (wave(x / 13, z / 13) > 0.5 ? YELLOW : WHITE) : patch > 0.66 ? TALL : GRASS;
+    list.push([x, height(x, z), z, sort, 0.8 + patch * 0.5]);
+  }
+  return list;
+}
+
+/** Farmland: a dirt road with the village along it, shops at the crossing, rice fields, a lotus pond and a river with a footbridge. */
 function country({ WALLS, city }) {
-  const { plan, put, bike, car, drum, random } = planner(WALLS);
+  const smooth = THREE.MathUtils.smoothstep;
+  // the river winds past behind the fields; the pond lies behind the houses
+  const bank = (x) => -52 + 3 * Math.sin(x / 17) + 1.4 * Math.sin(x / 7 + 2), wide = (x) => 3.4 + 0.6 * Math.sin(x / 11);
+  const POND = { x: -30, z: 40, rx: 10, rz: 7 };
+  const base = (x, z) => {
+    const d = Math.abs(z - bank(x)), river = 1.35 * (1 - smooth(d, wide(x) - 0.9, wide(x) + 1.3)) * (1 - smooth(Math.abs(x), 62, 74));
+    const e = Math.hypot((x - POND.x) / POND.rx, (z - POND.z) / POND.rz), pond = 1.1 * (1 - smooth(e, 0.62, 1.08));
+    return -Math.max(river, pond);
+  };
+  const { plan, put, bike, car, drum, random } = planner(WALLS, base);
   const ROADS = [[-R, R, -3, 3], [-2.4, 2.4, -R, R]];
   // fields of about 9 by 10 metres with earth banks between
   const PADDIES = [];
-  for (const [x0, x1] of [[5, 15], [16, 26], [27, 37], [38, 48], [-36, -26], [-25, -15], [-14, -5]]) for (const [z0, z1] of [[-18, -7], [-30, -19], [-42, -31]]) PADDIES.push([x0, x1, z0, z1]);
+  for (const [x0, x1] of [[5, 15], [16, 26], [27, 37], [38, 48], [-36, -26], [-25, -15], [-14, -5]]) for (const [z0, z1] of [[-18, -7], [-30, -19], [-41, -31]]) PADDIES.push([x0, x1, z0, z1]);
   const wet = (x, z) => PADDIES.some((f) => inside(f, x, z)), road = (x, z) => ROADS.some((f) => inside(f, x, z));
 
   const group = new THREE.Group();
   const grass = cut(city('grass', { color: 0xb6c48e })), dirt = cut(surface('ground', 'jpg', { color: 0xc09a6e, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
-  const water = cut(std(0x5a6648, 0.06, 0, { polygonOffset: true, polygonOffsetFactor: -3 })), mud = cut(surface('ground', 'jpg', { color: 0x8a7350, roughness: 1 }));
+  const flooded = cut(std(0x5a6648, 0.06, 0, { polygonOffset: true, polygonOffsetFactor: -3 })), mud = cut(surface('ground', 'jpg', { color: 0x8a7350, roughness: 1 }));
+  const silt = surface('ground', 'jpg', { color: 0x76684c, roughness: 0.9 });
   group.add(sheet(grass, [plane(900, 900, 0, 0, 0, 5)]));
   group.add(sheet(dirt, [plane(R * 2, 6, 0, 0.005, 0, 2.2), plane(4.8, R - 3, 0, 0.005, (R + 3) / 2, 2.2), plane(4.8, R - 3, 0, 0.005, -(R + 3) / 2, 2.2)]));
-  group.add(sheet(water, PADDIES.map(([x0, x1, z0, z1]) => plane(x1 - x0, z1 - z0, (x0 + x1) / 2, 0.008, (z0 + z1) / 2, 4))));
+  group.add(sheet(flooded, PADDIES.map(([x0, x1, z0, z1]) => plane(x1 - x0, z1 - z0, (x0 + x1) / 2, 0.008, (z0 + z1) / 2, 4))));
   const banks = [];
   for (const [x0, x1, z0, z1] of PADDIES)
     for (const [w, d, x, z] of [[x1 - x0 + 0.5, 0.45, (x0 + x1) / 2, z0 - 0.2], [x1 - x0 + 0.5, 0.45, (x0 + x1) / 2, z1 + 0.2], [0.45, z1 - z0, x0 - 0.2, (z0 + z1) / 2], [0.45, z1 - z0, x1 + 0.2, (z0 + z1) / 2]]) {
@@ -221,18 +247,20 @@ function country({ WALLS, city }) {
   group.add(sheet(mud, banks), rice(PADDIES));
 
   // houses along the road, facing it, each with its yard
-  const yard = (x, z, face, i) => {
-    const s = face === 0 ? 1 : -1; // which way its door looks, along z
+  const HOUSES = [[12, 11], [27, 11], [43, 11], [-48, 11], [20, 26], [38, 27], [-14, 28], [-48, -11]];
+  HOUSES.forEach(([x, z], i) => {
+    const face = z > 0 ? 2 : 0, s = face === 0 ? 1 : -1; // which way its door looks, along z
     put(i % 2 ? 'cottage' : 'cottageLime', x, z, face);
     if (i % 3 !== 2) put('haystack', x + 5.4, z - s * 1.6);
     else put('well', x + 5, z + s * 0.6);
     for (let k = 0; k < 3; k++) put('jar', x - 3.6 - (k % 2) * 0.35, z - s * 1.2 + k * 0.85);
     for (let k = -3; k <= 3; k += 2) put('fence', x + k + 0.2 * Math.sign(k), z + s * 4.6, 0);
-    put('tree', x - 5, z - s * 3.4, i % 4);
+    put('tree', x - 6, z - s * 4.4, i % 4);
+    // bananas and bushes crowd the back of every yard
+    for (let k = 0; k < 3; k++) put('banana', x - 3.5 + k * 2.6 + random(), z - s * (4 + random() * 1.4), Math.floor(random() * 4));
+    for (let k = -2; k <= 2; k += 4) put('bush', x + k * 1.7, z + s * 3.4, Math.floor(random() * 4));
     if (i % 2) bike(x + 2.6, z + s * 3.2, face === 0 ? 0 : 2);
-  };
-  [[12, 11], [27, 11], [43, 11], [-48, 11], [20, 26], [38, 27], [-14, 28]].forEach(([x, z], i) => yard(x, z, 2, i));
-  [[-48, -11]].forEach(([x, z]) => yard(x, z, 0, 3));
+  });
   // the market at the crossing
   put('shops', -15, 13, 2);
   put('tube3', -30, 14, 2); put('tube3', -36, 14, 2);
@@ -241,15 +269,45 @@ function country({ WALLS, city }) {
   for (const [x, z] of [[-7, 9], [-7.7, 9.4], [-6.6, 9.9], [-41, 9], [-41.6, 9.5], [50, 7], [8, 18]]) drum(x, z);
   car(-21, 20, 1); car(34, 5.6, 1);
   put('bench', 5, 5, 2); put('bench', -5, -4.6, 0); put('well', -6, 19);
-  // poles down one side of the road, trees down the other
+  // poles down one side of the road, trees and palms down the other
   for (let x = -56; x <= 56; x += 16) put('pole', x, -4.1, 1);
-  for (let x = -52; x <= 56; x += 11) if (Math.abs(x) > 4) put('tree', x + random() * 2, -5.4, Math.floor(random() * 4));
-  for (let z = 36; z <= 60; z += 8) { put('tree', 4.6, z, 0); put('tree', -4.6, z + 3, 2); }
+  for (let x = -52, i = 0; x <= 56; x += 9, i++) if (Math.abs(x) > 4) put(i % 3 === 1 ? 'tree' : 'palm', x + random() * 2, -5.2, Math.floor(random() * 4));
+  for (let z = 36; z <= 60; z += 8) { put('palm', 4.6, z, Math.floor(random() * 4)); put('tree', -4.6, z + 3, 2); }
+  // round the pond
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2 + 0.3, x = POND.x + Math.cos(a) * (POND.rx + 2.2), z = POND.z + Math.sin(a) * (POND.rz + 2.2);
+    put(['banana', 'palm', 'bush', 'bamboo', 'banana', 'bush'][i % 6], x, z, Math.floor(random() * 4));
+  }
+  put('bench', POND.x + 4, POND.z - POND.rz - 1.6, 0);
+  // bamboo and bushes along both sides of the river
+  for (let x = -58; x <= 58; x += 6.5) for (const s of [-1, 1]) {
+    const at = x + random() * 4, z = bank(at) + s * (wide(at) + 2.4 + random() * 2);
+    if (Math.abs(at) > 4) put(random() < 0.45 ? 'bamboo' : random() < 0.6 ? 'bush' : random() < 0.5 ? 'banana' : 'palm', at, z, Math.floor(random() * 4));
+  }
   for (let i = 0; i < 34; i++) { // the hedgerows far out
     const a = (i / 34) * Math.PI * 2, r = 54 + random() * 6, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (!road(x, z) && !wet(x, z)) put('tree', x, z, Math.floor(random() * 4));
+    if (!road(x, z) && !wet(x, z) && base(x, z) === 0) put(i % 3 ? 'tree' : 'bamboo', x, z, Math.floor(random() * 4));
   }
-  for (const [x, z] of [[46, 40], [50, -8], [-44, 34], [-20, 44], [24, 44]]) { put('haystack', x, z); put('rock', x + 3, z + 2, 1); }
+  for (const [x, z] of [[46, 40], [50, -8], [-52, 30], [-12, 46], [24, 44]]) { put('haystack', x, z); put('rock', x + 3, z + 2, 1); }
+  for (let i = 0; i < 26; i++) { const x = (random() - 0.5) * 110, z = 30 + random() * 26; if (base(x, z) === 0 && Math.abs(x) > 5) put('bush', x, z, Math.floor(random() * 4)); }
+
+  // grass, flowers and reeds
+  const yards = (x, z) => HOUSES.some(([px, pz]) => Math.abs(x - px) < 3.6 && Math.abs(z - pz) < 2.8) || (x > -41 && x < -6 && z > 6 && z < 20);
+  const open = (x, z) => !road(x, z) && !PADDIES.some(([a, b, c, d]) => x > a - 0.6 && x < b + 0.6 && z > c - 0.6 && z < d + 0.6) && !yards(x, z) && base(x, z) > -0.08;
+  const items = meadow(Math.round(7000 * Math.max(0.6, gfx.trees)), 62, open, base, random);
+  for (let i = 0; i < 1500; i++) { // reeds in clumps where the water is shallow
+    const x = (random() - 0.5) * 140, pond = i % 6 === 0, a = random() * 7;
+    const px = pond ? POND.x + Math.cos(a) * POND.rx * (0.82 + random() * 0.2) : x, pz = pond ? POND.z + Math.sin(a) * POND.rz * (0.82 + random() * 0.2) : bank(x) + (random() < 0.5 ? -1 : 1) * (wide(x) - 0.7 + random() * 0.9);
+    const y = base(px, pz);
+    if (y < -0.12 && y > -0.62 && Math.abs(px) > 2.6 && wave(px / 3, pz / 3) > 0.58) items.push([px, y, pz, REED, 0.72]);
+  }
+  const plants = tufts(items);
+  const pads = [];
+  for (let i = 0; i < 90; i++) {
+    const a = random() * 7, r = Math.sqrt(random()) * 0.72, x = POND.x + Math.cos(a) * POND.rx * r, z = POND.z + Math.sin(a) * POND.rz * r;
+    if (wave(x / 3.5, z / 3.5) > 0.4 && base(x, z) < -0.45) pads.push([x, z]);
+  }
+  group.add(plants.group, lotus(pads, -0.2));
 
   const ways = [];
   for (const z of [3.7, -3.5]) for (const [lo, hi] of [[-44, -6], [6, 44]]) ways.push({ axis: 'x', fixed: z, lo, hi });
@@ -259,9 +317,13 @@ function country({ WALLS, city }) {
   return {
     plan, group, streets: lane(62, { cars: 2, motos: 7, walkers: 18 }, ways), shadow: 40,
     ground: {
-      surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(water, 4, 0x4f4a32)],
-      which: (x, z) => (road(x, z) ? 1 : wet(x, z) ? 2 : 0),
+      base,
+      surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(flooded, 4, 0x4f4a32), tiled(silt, 2.4, 0x6a5d42)],
+      which: (x, z) => (base(x, z) < -0.16 ? 3 : road(x, z) ? 1 : wet(x, z) ? 2 : 0),
+      water: [{ level: -0.28, seeds: [-40, 0, 40].map((x) => [x, bank(x)]) }, { level: -0.2, seeds: [[POND.x, POND.z]] }],
     },
+    parts: () => footbridge(0, bank(0), wide(0) + 1.9),
+    tick: (dt, eye) => plants.tick(eye, 34 + gfx.detail),
     spawn: { x: 5.5, z: -1.2, aimX: 14, aimY: 1.6, aimZ: 10 },
     fences: bounds(62, 12),
   };
@@ -336,6 +398,13 @@ function hills({ WALLS, city }) {
   scatter('rock', 34, 8, 3, 0.25);
   scatter('pine', 110, 8.5, 3.6, 0.15);
   scatter('tree', 16, 9, 6, 0.1);
+  scatter('bush', 80, 6, 2.2, 0.05);
+  scatter('bamboo', 9, 9, 6, 0.1);
+  scatter('banana', 10, 8, 4, 0.05);
+  for (const [x, z] of PADS) for (let k = 0; k < 2; k++) put('banana', x - 2 + k * 3.6, z + (z > 0 ? 4.6 : -4.6), k, height(x, z));
+  const grows = (x, z) => Math.abs(z) > 3.6 && PADS.every(([px, pz]) => Math.abs(x - px) > 3.6 || Math.abs(z - pz) > 2.8) && steep(x, z) < 0.85;
+  const plants = tufts(meadow(Math.round(8500 * Math.max(0.6, gfx.trees)), 66, grows, height, random));
+  group.add(plants.group);
 
   const ways = [];
   for (const z of [3.6, -3.4]) for (const [lo, hi] of [[-46, -2], [2, 46]]) ways.push({ axis: 'x', fixed: z, lo, hi });
@@ -347,6 +416,7 @@ function hills({ WALLS, city }) {
     ground: { base: height, full: true, surfaces: [tiled(grass, 5, 0x5d6b38), tiled(dirt, 2.2, 0x9a7a55), tiled(stone, 3, 0x8d877d)], which },
     spawn: { x: -8, z: 1, aimX: 9, aimY: 4, aimZ: 14 },
     fences: bounds(66, 40),
+    tick: (dt, eye) => plants.tick(eye, 34 + gfx.detail),
   };
 }
 

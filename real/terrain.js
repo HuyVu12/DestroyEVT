@@ -3,17 +3,21 @@
 // drawn here; a map with `full` set is drawn here entirely.
 import * as THREE from 'three';
 
-const CELL = 0.4, HALF = 80, N = (HALF * 2) / CELL, CHUNK = 40, CHUNKS = N / CHUNK; // 160 m square, 16 m chunks
+export const CELL = 0.4, HALF = 80, N = (HALF * 2) / CELL; // 160 m square
+const CHUNK = 40, CHUNKS = N / CHUNK; // 16 m chunks
 const DEEPEST = 2.4;
 const clamp = THREE.MathUtils.clamp, smooth = THREE.MathUtils.smoothstep;
 
-// which cells are dug, one texel each, read by the materials of the ground a map draws itself
+// one texel per cell, read by the materials of what a map draws itself: 255 dug by a blast, 128 lower than the flat land from the start
 const mask = new THREE.DataTexture(new Uint8Array(N * N), N, N, THREE.RedFormat, THREE.UnsignedByteType);
 mask.needsUpdate = true;
 const uniforms = { uDug: { value: mask } };
 
-/** Lets holes show through a flat ground material: nothing of it is drawn over a dug cell. */
-export function cut(material) {
+/**
+ * Lets holes show through a flat ground material: nothing of it is drawn over a dug cell, or over low ground.
+ * `dugOnly` is for things that stand on the ground, low or not: they only go where a blast has been.
+ */
+export function cut(material, dugOnly = false) {
   if (material.userData.cut) return material;
   material.userData.cut = true;
   const before = material.onBeforeCompile, key = material.customProgramCacheKey;
@@ -31,9 +35,9 @@ vGroundAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uDug;\nvarying vec3 vGroundAt;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-if (abs(vGroundAt.x) < ${HALF.toFixed(1)} && abs(vGroundAt.z) < ${HALF.toFixed(1)} && texture2D(uDug, (vGroundAt.xz + ${HALF.toFixed(1)}) / ${(HALF * 2).toFixed(1)}).r > 0.5) discard;`);
+if (abs(vGroundAt.x) < ${HALF.toFixed(1)} && abs(vGroundAt.z) < ${HALF.toFixed(1)} && texture2D(uDug, (vGroundAt.xz + ${HALF.toFixed(1)}) / ${(HALF * 2).toFixed(1)}).r > ${dugOnly ? '0.75' : '0.25'}) discard;`);
   };
-  material.customProgramCacheKey = () => key.call(material) + '-cut';
+  material.customProgramCacheKey = () => key.call(material) + (dugOnly ? '-dug' : '-cut');
   return material;
 }
 
@@ -100,6 +104,12 @@ export class Terrain {
     this.delta = new Float32Array(S * S);
     for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) this.base[i * S + j] = base(-HALF + j * CELL, -HALF + i * CELL); // i runs along z
     mask.image.data.fill(0);
+    // a river bed is drawn here from the start
+    this.open = new Uint8Array(N * N);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const k = i * S + j, B = this.base;
+      if (Math.min(B[k], B[k + 1], B[k + S], B[k + S + 1]) < -0.012) { this.open[i * N + j] = 1; mask.image.data[i * N + j] = 128; }
+    }
     mask.needsUpdate = true;
     this.materials = surfaces.map((s) => broken(s.material));
     this.chunks = Array.from({ length: CHUNKS * CHUNKS }, () => ({ collider: null, mesh: null }));
@@ -145,7 +155,7 @@ export class Terrain {
     const data = mask.image.data, D = this.delta;
     for (let i = i0 - 1; i <= i1; i++) for (let j = j0 - 1; j <= j1; j++) {
       const k = i * S + j;
-      data[i * N + j] = Math.max(Math.abs(D[k]), Math.abs(D[k + 1]), Math.abs(D[k + S]), Math.abs(D[k + S + 1])) > 0.012 ? 255 : 0;
+      data[i * N + j] = Math.max(Math.abs(D[k]), Math.abs(D[k + 1]), Math.abs(D[k + S]), Math.abs(D[k + S + 1])) > 0.012 ? 255 : this.open[i * N + j] ? 128 : 0;
     }
     mask.needsUpdate = true;
     for (let a = Math.floor((i0 - 1) / CHUNK); a <= Math.floor(i1 / CHUNK); a++) for (let b = Math.floor((j0 - 1) / CHUNK); b <= Math.floor(j1 / CHUNK); b++)
@@ -213,7 +223,7 @@ export class Terrain {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     g.computeVertexNormals();
-    if (this.full) { // untouched ground takes its slope from the heights, so chunks shade alike where they meet
+    { // untouched ground takes its slope from the heights, so chunks shade alike where they meet
       const normal = g.attributes.normal, H = (i, j) => this.base[i * S + j] + this.delta[i * S + j], n = new THREE.Vector3();
       for (const [key, v] of seen) {
         const k = Math.floor(key / this.surfaces.length), i = Math.floor(k / S), j = k % S;
@@ -282,7 +292,7 @@ export class Clods {
   }
 
   /** `fade`: after this many seconds a lump shrinks away; 0 keeps them all. */
-  update(dt, ground, fade = 0) {
+  update(dt, ground, fade = 0, water = null) {
     this.time += dt;
     if (fade) this.list.forEach((c, i) => {
       const left = 1 - (this.time - c.born - fade) / 0.6;
@@ -295,6 +305,12 @@ export class Clods {
     for (const i of this.flying) {
       const c = this.list[i];
       c.v.y -= 9.81 * dt;
+      const level = water && water.level(c.p.x, c.p.z);
+      if (level !== null && level !== undefined && c.p.y < level) { // under water: it drifts down
+        if (!c.sunk) { c.sunk = true; water.ripple(c.p.x, c.p.z, 0.25); }
+        c.v.multiplyScalar(Math.exp(-dt * 6));
+        c.v.y -= 2.5 * dt;
+      } else c.sunk = false;
       c.p.addScaledVector(c.v, dt);
       c.spin += dt * c.turn;
       const floor = ground(c.p.x, c.p.z) + c.size * 0.45;

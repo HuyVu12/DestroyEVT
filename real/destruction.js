@@ -9,6 +9,7 @@ import { structure, floating, localPoints, weakLevels } from './models.js';
 import { splitPoints } from './fracture.js';
 import { MATERIALS } from './materials.js';
 import { Terrain, Clods } from './terrain.js';
+import { Water } from './water.js';
 import { lookGeometry, breakLook } from './shapes.js';
 import { Wall } from './wall.js';
 import { dentSolid, INSIDE, STRIDE, sortSolid, weld } from './meshcut.js';
@@ -149,6 +150,7 @@ export class World {
     else {
       this.ground = new Terrain(this.group, this.world, RAPIER, BIG, model.ground);
       this.clods = new Clods(this.group);
+      if (model.ground?.water) this.water = new Water(this.group, this.ground, model.ground.water);
     }
     for (const { vertices, indices } of model.statics || []) this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices).setFriction(0.8).setCollisionGroups(BIG));
     for (const { at, half } of model.fences || []) this.world.createCollider(RAPIER.ColliderDesc.cuboid(...half).setTranslation(...at).setCollisionGroups(FENCE)); // stops the player only
@@ -433,6 +435,28 @@ export class World {
     this.moving.delete(piece);
     this.resting.add(piece);
     piece.settled = this.time;
+  }
+
+  /**
+   * A loose piece in water is held up by the weight of the water it pushes aside and dragged by it: what is lighter than water comes up
+   * and floats, the rest sinks slowly. Returns its speed.
+   */
+  swim(piece, body, speed) {
+    const level = this.water.level(piece.pos.x, piece.pos.z), size = piece.ext ? Math.cbrt(piece.ext[0] * piece.ext[1] * piece.ext[2]) || 0.1 : 0.2;
+    const under = level === null ? 0 : THREE.MathUtils.clamp((level - piece.pos.y) / size + 0.5, 0, 1);
+    if (!under) { piece.swimming = piece.drifting = false; return speed; }
+    if (!piece.swimming) {
+      piece.swimming = true;
+      if (speed > 1.5) this.fx.splash?.(new THREE.Vector3(piece.pos.x, level, piece.pos.z), Math.min(1.6, size * speed * 0.35));
+    }
+    const buoyancy = Math.min(1.9, 1000 / Math.max(80, MATERIALS[piece.mat].rho)), lift = under * buoyancy, keep = Math.exp(-3 * under * STEP);
+    // still on its way down to the bed, or up to the top: not to be frozen where it is
+    piece.drifting = buoyancy < 1 ? piece.pos.y > this.ground.height(piece.pos.x, piece.pos.z) + size + 0.1 : level - piece.pos.y > size;
+    const v = body.linvel(), next = { x: v.x * keep, y: (v.y + 9.81 * lift * STEP) * keep, z: v.z * keep }, spin = body.angvel();
+    body.setLinvel(next, true);
+    body.setAngvel({ x: spin.x * keep, y: spin.y * keep, z: spin.z * keep }, true);
+    piece.prevSpeed = Math.min(piece.prevSpeed, 2); // coming down on water breaks nothing
+    return Math.hypot(next.x, next.y, next.z);
   }
 
   wake(piece) {
@@ -781,10 +805,13 @@ export class World {
     const radius = THREE.MathUtils.clamp(1.25 * Math.cbrt(tnt) * (1 - Math.max(0, above - 0.4) * 0.35), 0.45, 6.5);
     const depth = THREE.MathUtils.clamp(radius * 0.46, 0.12, 1.8);
     const surface = this.ground.surface(at.x, at.z), here = new THREE.Vector3(at.x, this.ground.height(at.x, at.z), at.z);
+    const level = this.water?.level(at.x, at.z) ?? null;
     this.clods.disturb(at.x, at.z, radius * 1.2);
     this.ground.dig(at.x, at.z, radius, depth);
-    this.clods.burst(here, radius, surface);
-    this.fx.dirt?.(here, radius);
+    this.water?.disturb(at.x, at.z, radius * 1.7);
+    this.clods.burst(here, level === null ? radius : radius * 0.6, surface);
+    if (level === null) this.fx.dirt?.(here, radius);
+    else this.fx.splash?.(here.clone().setY(level), radius * 1.3); // water goes up, not dust
     // what lay on the spot drops in, and what stood on it has nothing under it
     for (const piece of this.resting) if (Math.hypot(piece.pos.x - at.x, piece.pos.z - at.z) < radius * 1.3 && piece.pos.y < here.y + 1.5) this.wake(piece);
     for (const i of this.grounded) {
@@ -797,6 +824,7 @@ export class World {
   hole(at, radius, depth) {
     if (!this.ground) return;
     this.ground.dig(at.x, at.z, radius, depth);
+    this.water?.disturb(at.x, at.z, radius * 1.7);
     this.clods.burst(at, radius * 0.7, this.ground.surface(at.x, at.z));
   }
 
@@ -1215,6 +1243,13 @@ export class World {
 
   /** Slide the player by `delta`, stopping at walls and stepping over rubble. */
   movePlayer(delta) {
+    // wading: water holds the legs back, and every step stirs it
+    const here = this.player.translation(), level = this.water?.level(here.x, here.z) ?? null, deep = level === null ? 0 : level - (here.y - 0.85);
+    if (deep > 0.05) {
+      if (!this.wading) { this.wading = true; this.fx.splash?.(new THREE.Vector3(here.x, level, here.z), 0.6); }
+      if ((this.stride = (this.stride ?? 0) + Math.hypot(delta.x, delta.z)) > 0.75) { this.stride = 0; this.water.ripple(here.x, here.z, 0.9); this.fx.wade?.(); }
+      if (deep > 0.25) delta = { x: delta.x * 0.6, y: delta.y, z: delta.z * 0.6 };
+    } else this.wading = false;
     const go = (d) => (this.walker.computeColliderMovement(this.player, d, undefined, PLAYER), this.walker.computedMovement());
     let move = go(delta), grounded = this.walker.computedGrounded();
     // a move of a few millimetres never finds its way up a step (a sill, a stair): feel ahead with a longer one, and take it only if it climbs
@@ -1298,7 +1333,8 @@ export class World {
   step(dt) {
     if (this.ground) {
       this.ground.flush();
-      this.clods.update(Math.min(dt, 0.05), (x, z) => this.ground.height(x, z), gfx.fade);
+      this.clods.update(Math.min(dt, 0.05), (x, z) => this.ground.height(x, z), gfx.fade, this.water);
+      this.water?.update(Math.min(dt, 0.05));
     }
     // one heavy job per frame: swap in a building, or let the blast work on it, or break things
     const wave = this.later[0];
@@ -1353,6 +1389,7 @@ export class World {
       const t = body.translation();
       piece.pos.set(t.x, t.y, t.z);
       piece.quat.copy(body.rotation());
+      if (this.water) speed = this.swim(piece, body, speed);
       if (piece.mesh) {
         piece.mesh.position.copy(piece.pos);
         piece.mesh.quaternion.copy(piece.quat);
@@ -1362,6 +1399,7 @@ export class World {
       if (impact > 2.2) landed.push([piece, impact]);
       if (piece.pos.y < -5) landed.push([piece, -1]);
       piece.calm = speed < 0.6 ? (piece.calm || 0) + STEP : 0;
+      if (piece.drifting && this.time - piece.born < 12) continue;
       if (piece.calm > 0.7 || (this.time - piece.born > 5 && speed < 2.5)) this.freeze(piece);
     }
     let crushed = 0;
@@ -1420,6 +1458,7 @@ export class World {
 
   destroy(scene) {
     this.dead = true;
+    this.water?.dispose();
     this.ground?.dispose();
     scene.remove(this.group);
     this.group.traverse((o) => {

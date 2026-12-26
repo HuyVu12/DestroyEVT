@@ -240,6 +240,7 @@ function moveChips(dt) {
     c.pos.addScaledVector(c.vel, dt);
     const floor = (world?.ground?.height(c.pos.x, c.pos.z) ?? 0) + 0.01;
     if (c.pos.y < floor) { c.pos.y = floor; c.vel.set(0, 0, 0); }
+    if (c.vel.y < 0 && world?.water && c.pos.y < (world.water.level(c.pos.x, c.pos.z) ?? -Infinity)) c.life = 0; // into the water
     const mesh = c.glow ? litChips : dullChips, n = mesh.count++;
     mesh.setMatrixAt(n, chipAt.compose(c.pos, c.turn, chipSize.setScalar(c.size * Math.min(1, c.life * 3))));
     mesh.setColorAt(n, chipTint.set(c.color).multiplyScalar(c.glow || 1));
@@ -390,6 +391,27 @@ function burn(dt) {
 }
 
 const fx = {
+  /** Water thrown up: a white column and spray, drops that fall back, rings running out. `size` 1 for a brick falling in. */
+  splash(at, size) {
+    const big = Math.min(3.5, 0.5 + size * 0.8), near = camera.position.distanceTo(at) < 60, high = Math.sqrt(size);
+    for (let i = 0; i < (near ? 4 + Math.round(size * 5) : 4); i++)
+      sprite(at, { color: i % 3 ? 0xeaf6f4 : 0xb4d0cb, size: rand(0.2, 0.5) * big, grow: 2.2, life: rand(0.4, 1), speed: size * rand(0.3, 1.1), rise: rand(0.4, 2.5) * high, opacity: 0.7 });
+    if (size > 0.9) for (let i = 0; i < 16; i++) // the column of water
+      sprite(at.clone().setY(at.y + (i / 16) * size * 1.7), { color: i % 2 ? 0xf6fdfc : 0xcfe6e2, size: rand(0.3, 0.55) * big * (1 - i / 32), grow: 1.8, life: rand(0.55, 1.15), speed: size * 0.15, rise: rand(1, 2.6) * high, opacity: 0.85 });
+    for (let i = 0; i < Math.min(80, 8 + size * 26); i++) { // drops, up and back down
+      const n = chips.length;
+      chip(at, i % 3 ? 0xbfe2dc : 0xf4ffff, 0.02 + size * 0.008, 1, rand(0.7, 1.8), 0, 9.8);
+      if (chips.length > n) chips[n].vel.set(rand(-1, 1) * (0.6 + size), rand(1.5, 5) * high, rand(-1, 1) * (0.6 + size));
+    }
+    world.water?.ripple(at.x, at.z, size);
+    if (size > 0.25) {
+      const delay = camera.position.distanceTo(at) / 340;
+      play('swing', { vol: Math.min(1, 0.25 + size * 0.3), rate: Math.max(0.35, 0.9 - size * 0.2), delay, gap: 0.09 });
+      sweep(1900, 300, Math.min(0.9, 0.2 + size * 0.2), Math.min(0.12, 0.03 + size * 0.03), 'triangle', delay);
+    }
+  },
+  /** A step taken in water. */
+  wade() { play('swing', { vol: 0.16, rate: rand(0.5, 0.7), gap: 0.2 }); },
   /** Earth thrown up out of a new crater: a low ring of dust and a column that hangs. */
   dirt(at, radius) {
     const big = Math.min(3, 0.5 + radius * 0.55), near = camera.position.distanceTo(at) < 60;
@@ -594,6 +616,8 @@ function bullet(ndc, arm) {
     at.copy(hit.point).addScaledVector(dir, 0.03);
   }
   end ??= origin.clone().addScaledVector(direction, 200);
+  const wet = world.water?.cross(origin, end);
+  if (wet) fx.splash(wet, 0.3);
   const tracer = new THREE.Mesh(tracerGeo, tracerMat);
   tracer.position.lerpVectors(from, end, rand(0.3, 0.7));
   tracer.scale.set(0.004, 0.004, Math.min(1.2, from.distanceTo(end) * 0.25));
@@ -933,8 +957,13 @@ function updateProjectiles(dt) {
       }
     }
     if (g.impact && g.fuse > 0 && Math.random() < 0.6) sprite(g.pos, { color: 0xb5b0a8, size: 0.06, grow: 4, life: 0.5, speed: 0.05, opacity: 0.25 });
-    if (g.fuse > 0) g.pos.addScaledVector(g.vel, dt);
-    g.pos.y = Math.max(g.pos.y, 0.13);
+    if (g.fuse > 0) {
+      const wet = world.water && world.water.cross(g.pos, g.pos.clone().addScaledVector(g.vel, dt));
+      if (wet) { fx.splash(wet, 0.8); g.vel.multiplyScalar(0.3); }
+      g.pos.addScaledVector(g.vel, dt);
+      if ((world.water?.level(g.pos.x, g.pos.z) ?? -Infinity) > g.pos.y) g.vel.multiplyScalar(Math.exp(-dt * 4)); // it sinks
+    }
+    g.pos.y = Math.max(g.pos.y, (world.ground?.height(g.pos.x, g.pos.z) ?? 0) + 0.13);
     g.m.position.copy(g.pos);
     g.m.rotation.x += g.spin * dt;
     if (g.fuse <= 0) {
@@ -1527,6 +1556,7 @@ function frame(real) {
       surfaceNormal = hit.normal;
       const { m, v } = ARMS.hammer, solid = hit.piece ? materials[hit.piece.mat] : materials.plaster;
       if (hit.piece) world.hit(hit.piece, hit.point, dir, { E: energy(m, v), p: m * v });
+      else if (world.water?.cross(ray.ray.origin, hit.point)) fx.splash(world.water.cross(ray.ray.origin, hit.point), 0.9);
       else if (world.ground && hit.normal.y > 0.5) world.hole(hit.point, 0.55, 0.14); // a sledge breaks the ground
       else fx.mark(craterGeo, craterMat, hit.point, hit.normal, null);
       surfaceNormal = null;
