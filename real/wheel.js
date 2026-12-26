@@ -5,6 +5,7 @@
 //   wheel.open({ title, items, current });   // items: [{ id, name, desc?, color, icon }]
 //
 // Only one wheel is on screen at a time; the DOM and <style> are created once.
+import { viewW, viewH } from './screen.js';
 
 const MAX_ITEMS = 26;
 const DEAD = 0.18;        // virtual pointer length (in radii) that keeps the highlight
@@ -101,8 +102,8 @@ function angleOf(ring, j) {
 
 function layout(st) {
   const { root, title, disc, hint } = dom;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const vw = viewW();
+  const vh = viewH();
   const R = Math.round(Math.max(96, Math.min(0.46 * Math.min(vw, vh), (vh - 130) / 2, 210)));
   st.R = R;
   root.style.setProperty('--R', R + 'px');

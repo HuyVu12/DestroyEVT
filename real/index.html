@@ -6,9 +6,9 @@
 <title>Đập Cho Đã - bản thực tế</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💥</text></svg>">
 <style>
-  :root { --ink: #f4f1ea; --dim: #a9a79f; --amber: #ffb238; --edge: rgb(255 255 255 / .13); --low: max(14px, env(safe-area-inset-bottom)); }
+  :root { --ink: #f4f1ea; --dim: #a9a79f; --amber: #ffb238; --edge: rgb(255 255 255 / .13); --low: max(14px, env(safe-area-inset-bottom)); --vw: 1vw; --vh: 1vh; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; overflow: hidden; background: #14171b; font: 500 14px/1.35 system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #14171b; font: 500 14px/1.35 system-ui, sans-serif; color: var(--ink); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; touch-action: none; cursor: crosshair; }
   button, select { font: inherit; color: inherit; }
   button { background: none; border: 0; cursor: pointer; }
@@ -49,7 +49,7 @@
   #held { margin-bottom: 5px; font-size: 15px; font-weight: 700; text-shadow: 0 1px 5px #000, 0 0 2px #000; opacity: 0; transition: opacity .35s; }
   #held.shown { opacity: 1; transition-duration: .08s; }
   .row { display: flex; justify-content: center; gap: 6px; }
-  .place { position: relative; display: grid; place-items: center; flex: none; width: min(92px, calc((100vw - 144px) / 9)); height: 56px; background: rgb(46 50 56 / .62); border-radius: 7px; pointer-events: auto; transition: background .12s, transform .12s; }
+  .place { position: relative; display: grid; place-items: center; flex: none; width: min(92px, calc((100 * var(--vw) - 144px) / 9)); height: 56px; background: rgb(46 50 56 / .62); border-radius: 7px; pointer-events: auto; transition: background .12s, transform .12s; }
   .place img { width: 100%; height: 100%; object-fit: contain; padding: 7px 8px 5px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .5)); }
   .place .key { position: absolute; left: 6px; top: 6px; color: rgb(255 255 255 / .75); text-shadow: 0 1px 2px #000; }
   .place:hover { background: rgb(74 79 87 / .78); }
@@ -64,7 +64,7 @@
 
   /* ---------- bag and menu ---------- */
   body:has(dialog[open]) > :not(canvas, dialog) { visibility: hidden; }
-  dialog { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 28px max(28px, calc(50vw - 540px)) 24px; overflow-y: auto; border: 0; color: inherit; background: rgb(17 20 24 / .93); }
+  dialog { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 28px max(28px, calc(50 * var(--vw) - 540px)) 24px; overflow-y: auto; overscroll-behavior: contain; border: 0; color: inherit; background: rgb(17 20 24 / .93); }
   dialog::backdrop { background: none; }
   dialog[open] { animation: rise .16s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -114,22 +114,29 @@
   #places span { position: absolute; inset: auto 0 0; padding: 26px 13px 10px; font-size: 16px; font-weight: 700; background: linear-gradient(transparent, rgb(0 0 0 / .72)); }
   #places button[aria-pressed="true"]::after { content: "Đang chơi"; position: absolute; right: 8px; top: 8px; padding: 4px 8px; font-size: 12px; font-weight: 700; color: #1d1403; background: var(--amber); border-radius: 5px; }
   #settings { display: grid; gap: 15px; }
-  #settings label, #mute, #stats { display: grid; grid-template-columns: 1fr 140px; align-items: center; min-height: 28px; text-align: left; }
+  #settings label, #settings button { display: grid; grid-template-columns: 1fr 140px; align-items: center; min-height: 28px; text-align: left; }
   #settings input { width: 100%; accent-color: var(--amber); }
   #settings select { width: 100%; height: 38px; padding: 0 8px; background: #262a30; border: 0; border-radius: 7px; }
-  #mute i, #stats i { justify-self: end; position: relative; width: 44px; height: 24px; background: #3a3e45; border-radius: 12px; transition: background .12s; }
-  #mute i::after, #stats i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: transform .12s; }
-  #mute[aria-checked="true"] i, #stats[aria-checked="true"] i { background: var(--amber); }
-  #mute[aria-checked="true"] i::after, #stats[aria-checked="true"] i::after { transform: translateX(20px); }
+  #settings button i { justify-self: end; position: relative; width: 44px; height: 24px; background: #3a3e45; border-radius: 12px; transition: background .12s; }
+  #settings button i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; background: #fff; border-radius: 50%; transition: transform .12s; }
+  #settings button[aria-checked="true"] i { background: var(--amber); }
+  #settings button[aria-checked="true"] i::after { transform: translateX(20px); }
+  @media not all and (pointer: coarse) { #settings #landscape { display: none; } }
   #debug { margin: 0; padding: 9px 11px; background: #15171b; border-radius: 7px; font-family: inherit; font-size: 12.5px; line-height: 1.55; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   #settings + h2 { margin-top: 20px; }
-  #perf { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); max-width: min(360px, 62vw); margin: 0; padding: 6px 9px; background: rgb(0 0 0 / .62); border-radius: 6px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; pointer-events: none; z-index: 5; }
+  #perf { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); max-width: min(360px, calc(62 * var(--vw))); margin: 0; padding: 6px 9px; background: rgb(0 0 0 / .62); border-radius: 6px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; pointer-events: none; z-index: 5; }
   #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px 20px; margin-top: 24px; font-size: 13px; color: var(--dim); }
   #keys span { display: flex; align-items: center; gap: 8px; }
   #keys kbd { color: var(--ink); }
   #menu footer { display: flex; gap: 10px; margin-top: 24px; }
 
   [hidden] { display: none !important; }
+  #fps { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); padding: 3px 8px; background: rgb(0 0 0 / .55); border-radius: 6px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+  #perf:not([hidden]) + #fps { display: none; }
+  /* a phone held upright, the page turned a quarter for it (screen.js); dialogs sit above the page, so they turn by themselves */
+  html.turned { --vw: 1vh; --vh: 1vw; }
+  html.turned body, html.turned dialog[open] { position: fixed; inset: auto; top: 0; left: 100vw; left: 100dvw; width: 100vh; width: 100dvh; height: 100vw; height: 100dvw; max-width: none; max-height: none; margin: 0; transform: rotate(90deg); transform-origin: 0 0; }
+  html.turned dialog[open] { animation: none; }
   #loading { position: fixed; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: #14171b; }
   #loading b { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
   #loading i { width: 220px; height: 4px; overflow: hidden; background: #2c3037; border-radius: 2px; }
@@ -160,7 +167,7 @@
   @media (max-width: 640px) {
     :root { --low: max(10px, env(safe-area-inset-bottom)); }
     #weapons { display: grid; grid-template-columns: repeat(5, auto); gap: 5px; }
-    .place { width: calc((100vw - 16px - 4 * 5px) / 5); max-width: 72px; height: 44px; }
+    .place { width: calc((100 * var(--vw) - 16px - 4 * 5px) / 5); max-width: 72px; height: 44px; }
     .place img { padding: 5px 4px; }
     .row { gap: 5px; }
     #open-bag { width: auto; max-width: none; }
@@ -176,7 +183,7 @@
     #packed { flex-wrap: wrap; gap: 8px; padding-top: 22px; }
     #packed p { order: -1; width: 100%; min-height: 0; justify-content: center; text-align: center; }
     #packed-weapons { flex-wrap: wrap; }
-    #packed .place.weapons { width: calc((100vw - 32px - 4 * 5px) / 5); height: 40px; }
+    #packed .place.weapons { width: calc((100 * var(--vw) - 32px - 4 * 5px) / 5); height: 40px; }
     #places { grid-template-columns: repeat(2, 1fr); }
     #menu footer { flex-wrap: wrap; }
   }
@@ -223,6 +230,7 @@
 <div id="cross" aria-hidden="true"><i></i><b></b><b></b><b></b></div>
 <div id="hint" hidden><kbd class="mouse">E</kbd><span></span></div>
 <pre id="perf" hidden></pre>
+<div id="fps" hidden></div>
 <div id="hud" hidden><div id="score" aria-live="polite"></div><div id="meter"><div id="fill"></div></div></div>
 <button id="open-menu" data-open="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <div id="tip" class="mouse"><span>Bấm vào cảnh để chơi</span><kbd>B</kbd><span>Kho đồ</span></div>
@@ -262,7 +270,9 @@
       <label>Mảnh vụn tối đa<select id="debris"><option value="0">Theo đồ họa</option><option value="80">80 (nhẹ nhất)</option><option value="150">150</option><option value="300">300</option><option value="600">600</option><option value="1000">1000</option></select></label>
       <label>Mảnh vụn tự biến mất<select id="fade"><option value="0">Không</option><option value="5">Sau 5 giây</option><option value="15">Sau 15 giây</option><option value="30">Sau 30 giây</option><option value="60">Sau 1 phút</option><option value="180">Sau 3 phút</option></select></label>
       <button id="mute" role="switch" aria-checked="true">Âm thanh<i></i></button>
+      <button id="fps-on" role="switch" aria-checked="false">Hiện FPS<i></i></button>
       <button id="stats" role="switch" aria-checked="false">Thông số máy (F3)<i></i></button>
+      <button id="landscape" role="switch" aria-checked="false">Xoay ngang màn hình<i></i></button>
       <label class="mouse">Độ nhạy chuột<input id="sensitivity" type="range" min="0.2" max="3" step="0.1"></label>
       <label>Rung màn hình<input id="shake" type="range" min="0" max="1" step="0.1"></label>
     </div>

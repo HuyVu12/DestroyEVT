@@ -1,3 +1,4 @@
+import { viewW, viewH, local, keepLandscape } from './screen.js';
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -121,9 +122,9 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  composer.setSize(innerWidth, innerHeight);
-  camera.aspect = viewCamera.aspect = innerWidth / innerHeight;
+  renderer.setSize(viewW(), viewH());
+  composer.setSize(viewW(), viewH());
+  camera.aspect = viewCamera.aspect = viewW() / viewH();
   camera.fov = camera.aspect < 1 ? 82 : 70; // tall screens need a wider view
   camera.updateProjectionMatrix();
   viewCamera.updateProjectionMatrix();
@@ -1128,10 +1129,11 @@ const locked = () => document.pointerLockElement === canvas;
 const drags = new Map(); // touches on the view: a drag looks around, a tap attacks
 
 function aimAt(x, y) {
-  pointer.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  pointer.set((x / viewW()) * 2 - 1, -(y / viewH()) * 2 + 1);
   $('cross').style.transform = `translate(${x}px, ${y}px)`;
 }
-const centre = () => aimAt(innerWidth / 2, innerHeight / 2);
+const centre = () => aimAt(viewW() / 2, viewH() / 2);
+const aimAtTouch = (e) => { const p = local(e.clientX, e.clientY); aimAt(p.x, p.y); };
 centre();
 addEventListener('resize', () => { centre(); stale = true; });
 document.addEventListener('pointerlockchange', () => {
@@ -1143,6 +1145,7 @@ document.addEventListener('pointerlockchange', () => {
 // settings survive a reload
 const saved = (() => { try { return JSON.parse(localStorage.getItem('smash') || '{}'); } catch { return {}; } })();
 const settings = { sensitivity: 1, shake: calm ? 0 : 1, quality: 'auto', ...saved };
+const store = () => { try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} }; // private windows may refuse
 $('quality').value = settings.quality in LEVELS ? settings.quality : 'auto';
 chooseLevel($('quality').value);
 $('quality').addEventListener('change', () => {
@@ -1168,9 +1171,21 @@ for (const id of ['debris', 'fade']) {
     store();
   });
 }
-// what is carried, the bag and the menu; the game stands still behind them
 let paused = false, stale = false;
-const store = () => { try { localStorage.setItem('smash', JSON.stringify(settings)); } catch {} }; // private windows may refuse
+// playing sideways on a phone that will not turn, and a small count of frames
+function showLandscape(on, tapped) {
+  $('landscape').setAttribute('aria-checked', on);
+  keepLandscape(on, tapped);
+}
+function showFps(on) {
+  $('fps-on').setAttribute('aria-checked', on);
+  $('fps').hidden = !on;
+}
+showLandscape(!!settings.landscape && touchDevice, false);
+showFps(!!settings.fps);
+$('landscape').addEventListener('click', () => { showLandscape((settings.landscape = !settings.landscape), true); store(); });
+$('fps-on').addEventListener('click', () => { showFps((settings.fps = !settings.fps)); store(); });
+// what is carried, the bag and the menu; the game stands still behind them
 const ui = makeUi({
   saved: settings,
   save: ({ weapons, spells }) => { Object.assign(settings, { weapons, spells }); store(); },
@@ -1203,7 +1218,7 @@ canvas.addEventListener('pointerdown', (e) => {
   initAudio();
   if (e.pointerType === 'touch') {
     canvas.setPointerCapture(e.pointerId);
-    drags.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, at: performance.now() });
+    drags.set(e.pointerId, { ...local(e.clientX, e.clientY), moved: 0, at: performance.now() });
     return;
   }
   if (wheel.isOpen()) return e.button === 0 ? void wheel.confirm() : wheel.close();
@@ -1211,7 +1226,7 @@ canvas.addEventListener('pointerdown', (e) => {
   else if (e.button === 2 && locked()) zooming = true;
   if (e.button !== 0) return;
   if (!locked()) {
-    aimAt(e.clientX, e.clientY);
+    aimAtTouch(e);
     lockPointer();
   }
   if (world.held) return throwHeld();
@@ -1221,10 +1236,10 @@ addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') {
     const d = drags.get(e.pointerId);
     if (!d) return;
-    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    const p = local(e.clientX, e.clientY), dx = p.x - d.x, dy = p.y - d.y;
     d.moved += Math.hypot(dx, dy);
-    d.x = e.clientX;
-    d.y = e.clientY;
+    d.x = p.x;
+    d.y = p.y;
     if (d.moved > 10) turn(dx, dy, 0.006);
     return;
   }
@@ -1232,7 +1247,7 @@ addEventListener('pointermove', (e) => {
   else if (locked()) turn(e.movementX, e.movementY, 0.0022);
   else {
     if (e.buttons & 2) turn(e.movementX, e.movementY, 0.005);
-    if (e.target === canvas) aimAt(e.clientX, e.clientY);
+    if (e.target === canvas) aimAtTouch(e);
     else centre(); // no crosshair on top of the menus
   }
 });
@@ -1242,7 +1257,7 @@ const release = (e) => {
     if (!d) return;
     drags.delete(e.pointerId);
     if (e.type === 'pointerup' && d.moved <= 10 && performance.now() - d.at < 400) {
-      aimAt(e.clientX, e.clientY);
+      aimAtTouch(e);
       queued = true;
     }
   } else if (e.button === 0) firing = false;
@@ -1257,8 +1272,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 const stick = $('stick'), knob = $('knob');
 let stickId = null;
 function steer(e) {
-  const r = stick.getBoundingClientRect(), half = r.width / 2;
-  let x = (e.clientX - r.left - half) / (half * 0.7), y = (e.clientY - r.top - half) / (half * 0.7);
+  const r = stick.getBoundingClientRect(), half = r.width / 2, at = local(e.clientX, e.clientY), mid = local(r.left + half, r.top + half);
+  let x = (at.x - mid.x) / (half * 0.7), y = (at.y - mid.y) / (half * 0.7);
   const len = Math.hypot(x, y);
   if (len > 1) { x /= len; y /= len; }
   Object.assign(player.stick, { x, y });
@@ -1690,6 +1705,7 @@ function measure(from) {
     `đồ họa ${gfx.name} · nét ${Math.round(full * sharp * 100)}% · ${world.moving.size} mảnh đang động · đã phá ${world.broken}`,
   ].join('\n');
   if (!$('perf').hidden) $('perf').textContent = [perf.text, ...machine()].join('\n');
+  $('fps').textContent = `${Math.round((n * 1000) / (now - perf.since))} FPS`;
   Object.assign(perf, { since: now, frames: 0, worst: 0, busy: 0, draw: 0 });
 }
 /** What does not change from one moment to the next: the card, and whether it is used at all. */
